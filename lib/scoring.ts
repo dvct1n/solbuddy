@@ -10,6 +10,22 @@ export type Check = {
   explain: string;
   /** The raw number behind the check, for people who want it. */
   value?: string;
+  /** Short name of the problem when the check fails, e.g. "Low liquidity". */
+  issue?: string;
+};
+
+const ISSUE: Record<string, string> = {
+  liquidity: "Low liquidity",
+  age: "Very new token",
+  holders: "Owned by a few wallets",
+  mint: "Creator can print tokens",
+  freeze: "Creator can freeze tokens",
+  honeypot: "Honeypot",
+  dev: "Creator holds a lot",
+  volatility: "Wild price swings",
+  activity: "Thin trading",
+  launchpad: "Still on launchpad",
+  gtscore: "Low GeckoTerminal score",
 };
 
 export type Verdict = "looks-ok" | "be-careful" | "high-risk";
@@ -59,6 +75,11 @@ function isYes(v: string | null | undefined): boolean | null {
 export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict; checks: Check[] } {
   const now = input.now ?? new Date();
   const checks: Check[] = [];
+  // Long-lived, deeply liquid tokens: big holders are usually treasuries/exchanges and an active mint is usually
+  // an issuer (stablecoins, bridged or staked assets). We still warn, but don't treat it as a scam signal.
+  const poolAge = ageDays(input.oldestPoolCreatedAt, now);
+  const established = (poolAge ?? 0) > 180 && (input.liquidityUsd ?? 0) > 1_000_000;
+  const trusted = Boolean(input.isStablecoinOrMajor) || established;
 
   // 1. Liquidity: how much money sits in the pools. Low liquidity = big price impact, easy to rug.
   {
@@ -102,8 +123,6 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
   // treasuries, vesting contracts and exchanges, so we soften the penalty.
   {
     const p = input.top10HolderPct;
-    const age = ageDays(input.oldestPoolCreatedAt, now);
-    const established = (age ?? 0) > 180 && (input.liquidityUsd ?? 0) > 1_000_000;
     checks.push({
       id: "holders",
       title: "Not owned by a few wallets",
@@ -132,13 +151,13 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
       id: "mint",
       title: "No one can print more tokens",
       value: y == null ? "n/a" : y ? "Enabled" : "Disabled",
-      status: y == null ? "unknown" : y ? (input.isStablecoinOrMajor ? "warn" : "bad") : "ok",
+      status: y == null ? "unknown" : y ? (trusted ? "warn" : "bad") : "ok",
       explain:
         y == null
           ? "We could not check whether new tokens can be created."
           : y
-            ? input.isStablecoinOrMajor
-              ? "The issuer can create new tokens. That is normal for stablecoins, but it means you trust the issuer."
+            ? trusted
+              ? "The issuer can create new tokens. That's normal for stablecoins, staked or bridged tokens, but it means you trust the issuer."
               : "The creator can still print unlimited new tokens, which would make yours worth less."
             : "The supply is fixed. Nobody can print more.",
     });
@@ -151,13 +170,13 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
       id: "freeze",
       title: "No one can freeze your tokens",
       value: y == null ? "n/a" : y ? "Enabled" : "Disabled",
-      status: y == null ? "unknown" : y ? (input.isStablecoinOrMajor ? "warn" : "bad") : "ok",
+      status: y == null ? "unknown" : y ? (trusted ? "warn" : "bad") : "ok",
       explain:
         y == null
           ? "We could not check whether tokens can be frozen."
           : y
-            ? input.isStablecoinOrMajor
-              ? "The issuer can freeze wallets (common for regulated stablecoins)."
+            ? trusted
+              ? "The issuer can freeze wallets (common for regulated stablecoins and some bridged tokens)."
               : "The creator can freeze your tokens so you can never sell them. This is a classic scam setup."
             : "Nobody can freeze the tokens in your wallet.",
     });
@@ -266,6 +285,8 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
             : "CoinGecko's GeckoTerminal score is good.",
     });
   }
+
+  for (const c of checks) if (c.status === "warn" || c.status === "bad") c.issue = ISSUE[c.id];
 
   let score = 100;
   for (const c of checks) score -= PENALTY[c.status];

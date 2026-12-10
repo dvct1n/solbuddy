@@ -59,7 +59,9 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
     .sort()[0] ?? null;
 
   const top10 = num(info.holders?.distribution_percentage?.top_10);
-  const isMajor = MAJORS.has(mint);
+  // CoinGecko categories tell us when a central issuer is expected (stablecoins, liquid staking, bridged assets).
+  const cats = ((info as any).categories ?? []).join(" ").toLowerCase();
+  const isMajor = MAJORS.has(mint) || /stablecoin|liquid staking|bridged|wrapped/.test(cats);
 
   const { score, verdict, checks } = scoreToken({
     liquidityUsd: num(t.total_reserve_in_usd),

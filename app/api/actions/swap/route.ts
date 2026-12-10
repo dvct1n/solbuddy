@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     const issues = r.checks.filter((c) => c.status === "bad" || c.status === "warn").slice(0, 3);
     const description = [
       `${ICON[r.verdict]} Safety score ${r.score}/100. ${r.headline}`,
-      issues.length ? `Watch out: ${issues.map((i) => i.title.toLowerCase() + ` (${i.value})`).join("; ")}.` : "",
+      issues.length ? `Watch out: ${issues.map((i) => `${i.issue} (${i.value})`).join("; ")}.` : "",
       `Price ${usd(r.priceUsd)} · Liquidity ${usd(r.liquidityUsd)} · 24h vol ${usd(r.volume24hUsd)}.`,
       "Swap routed by Jupiter. Data provided by CoinGecko.",
     ]

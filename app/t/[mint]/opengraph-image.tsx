@@ -8,6 +8,20 @@ export const alt = "SolBuddy token safety score";
 const COLORS = { "looks-ok": "#14f195", "be-careful": "#ffc94d", "high-risk": "#ff5d6c" } as const;
 const LABEL = { "looks-ok": "LOOKS OK", "be-careful": "BE CAREFUL", "high-risk": "HIGH RISK" } as const;
 
+// Satori only renders PNG/JPEG reliably, so inline the token logo as a data URL when it is one of those.
+async function logoDataUrl(url: string | null): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { headers: { accept: "image/png,image/jpeg" } });
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || !/image\/(png|jpeg)/.test(type)) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return `data:${type.split(";")[0]};base64,${buf.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
 export default async function Image({ params }: { params: Promise<{ mint: string }> }) {
   const { mint } = await params;
   let r;
@@ -17,12 +31,13 @@ export default async function Image({ params }: { params: Promise<{ mint: string
     r = null;
   }
   const c = r ? COLORS[r.verdict] : "#8e9ab8";
+  const logo = await logoDataUrl(r?.image ?? null);
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#0b1020", color: "#e8ecf7", padding: 64, fontFamily: "sans-serif" }}>
         <div style={{ display: "flex", fontSize: 32, color: "#8e9ab8" }}>Ask SolBuddy · is it safe to buy?</div>
         <div style={{ display: "flex", alignItems: "center", marginTop: 40 }}>
-          {r?.image ? <img src={r.image} width={120} height={120} style={{ borderRadius: 60, marginRight: 32 }} /> : null}
+          {logo ? <img src={logo} width={120} height={120} style={{ borderRadius: 60, marginRight: 32 }} /> : null}
           <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ fontSize: 80, fontWeight: 800 }}>{r ? r.symbol : "Unknown token"}</div>
             <div style={{ fontSize: 28, color: "#8e9ab8" }}>{r ? r.name : mint.slice(0, 12) + "…"}</div>

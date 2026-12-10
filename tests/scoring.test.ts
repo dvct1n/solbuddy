@@ -16,7 +16,7 @@ test("healthy token looks ok", () => {
 });
 
 test("freeze authority is a hard stop", () => {
-  assert.equal(scoreToken({ ...healthy, freezeAuthority: "yes" }).verdict, "high-risk");
+  assert.equal(scoreToken({ ...healthy, freezeAuthority: "yes", oldestPoolCreatedAt: "2026-10-01T00:00:00Z", liquidityUsd: 300_000 }).verdict, "high-risk");
 });
 
 test("honeypot is a hard stop", () => {
@@ -59,5 +59,15 @@ test("1-day-old memecoin up 500% is high-risk (TWO-like)", () => {
   const r = scoreToken({ ...healthy, liquidityUsd: 83_694, volume24hUsd: 5_602_136, oldestPoolCreatedAt: "2026-12-09T12:10:13Z",
     priceChange24hPct: 535.8, top10HolderPct: 23.4, isHoneypot: "unknown", developerHoldingPct: 0.04, gtScore: 82.9, launchpadCompleted: true,
     now: new Date("2026-12-10T13:45:00Z") });
+  assert.equal(r.verdict, "high-risk");
+});
+
+test("established token with active mint (issuer) is a warning, not high-risk (RENDER/USD1-like)", () => {
+  const r = scoreToken({ ...healthy, mintAuthority: "yes", top10HolderPct: 70 });
+  assert.notEqual(r.verdict, "high-risk");
+});
+
+test("new token with mint authority is still high-risk", () => {
+  const r = scoreToken({ ...healthy, mintAuthority: "yes", oldestPoolCreatedAt: "2026-12-01T00:00:00Z", liquidityUsd: 50_000 });
   assert.equal(r.verdict, "high-risk");
 });

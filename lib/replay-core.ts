@@ -58,7 +58,7 @@ export function replay(
       firstRed = {
         t,
         score: r.score,
-        reasons: r.checks.filter((c) => c.status === "bad").map((c) => `${c.title} (${c.value})`),
+        reasons: r.checks.filter((c) => c.status === "bad").map((c) => `${c.issue} (${c.value})`),
       };
     }
   }
