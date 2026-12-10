@@ -22,7 +22,15 @@ https://solbuddy.vercel.app
 
 ## Screenshots
 
-_Add 2–4 screenshots or GIFs here before submitting (`docs/` folder)._
+Live images rendered by the app from current CoinGecko data:
+
+| Ask SolBuddy share card (`/t/<mint>`) | Weekly Wrapped card (`/api/card`) |
+|---|---|
+| ![JUP safety card](https://solbuddy.vercel.app/t/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN/opengraph-image) | ![Wrapped card](https://solbuddy.vercel.app/api/card?wallet=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM&avoided=0) |
+
+_TODO before submitting: add 2 UI screenshots (token check, Rug Replay) to `docs/`._
+
+UI: Apple-style Liquid Glass (dark), picked with the ui-ux-pro-max design skill: translucent glass for navigation, controls and cards, system SF / Inter type, Apple system colors for verdicts, SVG icons, a bottom tab bar on mobile, and fallbacks for reduced transparency and reduced motion.
 
 ## Quick start
 
