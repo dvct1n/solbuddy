@@ -16,6 +16,10 @@ Plus three extras:
 
 > Built for the Superteam Earn "Long Tail: Consumer Apps with CoinGecko Data" track.
 
+## Live demo
+
+https://solbuddy.vercel.app
+
 ## Screenshots
 
 _Add 2–4 screenshots or GIFs here before submitting (`docs/` folder)._
