@@ -12,6 +12,10 @@ export const EXAMPLES: { symbol: string; mint: string }[] = [
   { symbol: "USDC", mint: USDC_MINT },
 ];
 
+/** Limits for one DCA / piggy-bank buy. The DCA Action enforces the same range. */
+export const MIN_WEEKLY_USD = 1;
+export const MAX_WEEKLY_USD = 1000;
+
 export const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
 export function isLikelyMint(s: string): boolean {

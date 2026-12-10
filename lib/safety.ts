@@ -1,5 +1,5 @@
 import "server-only";
-import { findListedSolanaMint, getTokenInfo, getTokenMarket, searchSolanaPools, tokenIdToAddress, type Pool } from "./coingecko";
+import { findListedSolanaMint, getPoolOhlcv, getTokenInfo, getTokenMarket, searchSolanaPools, tokenIdToAddress, type Pool, type TokenInfo, type TokenMarket } from "./coingecko";
 import { scoreToken, verdictHeadline, type Check, type Verdict } from "./scoring";
 import { MAJORS, SOL_MINT, USDC_MINT, isLikelyMint } from "./constants";
 
@@ -48,6 +48,34 @@ export async function resolveMint(query: string): Promise<string | null> {
   return match ? tokenIdToAddress(match.base_token_id) : null;
 }
 
+/**
+ * Tokens where a central issuer or big custodial holders are expected: SOL/USDC/USDT, large-cap coins listed on
+ * CoinGecko (often bridged, e.g. RENDER via Wormhole), and stablecoin / liquid staking / bridged / wrapped categories.
+ * Shared by the live check and Rug Replay so both use the same rules.
+ */
+export function isStablecoinOrMajor(mint: string, info: TokenInfo, token: TokenMarket): boolean {
+  const cats = ((info as any).categories ?? []).join(" ").toLowerCase();
+  const largeCapListed = Boolean(info.coingecko_coin_id) && (num(token.market_cap_usd) ?? 0) > 100_000_000;
+  return MAJORS.has(mint) || largeCapListed || /stablecoin|liquid staking|bridged|wrapped/.test(cats);
+}
+
+/**
+ * 24h price change for a token that only appears as the quote token of its pools. A pool's
+ * price_change_percentage is for the base token, so we use this token's own hourly candles instead.
+ */
+async function quoteTokenChange24h(pool: Pool, mint: string, priceNow: number | null): Promise<number | null> {
+  if (priceNow == null) return null;
+  try {
+    const candles = await getPoolOhlcv(pool.address, mint, "hour", 48, 600); // newest first
+    const target = Date.now() / 1000 - 86_400;
+    // The last candle that closed at or before 24h ago. Missing hours had no trades, so the price stayed there.
+    const ref = candles.find((c) => c[0] + 3600 <= target);
+    return ref && ref[4] > 0 ? ((priceNow - ref[4]) / ref[4]) * 100 : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function checkToken(mint: string): Promise<SafetyReport> {
   const [info, market] = await Promise.all([getTokenInfo(mint), getTokenMarket(mint)]);
   const t = market.token;
@@ -62,18 +90,18 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
     .sort()[0] ?? null;
 
   const top10 = num(info.holders?.distribution_percentage?.top_10);
-  // CoinGecko categories tell us when a central issuer is expected (stablecoins, liquid staking, bridged assets).
-  const cats = ((info as any).categories ?? []).join(" ").toLowerCase();
-  // A large-cap coin listed on CoinGecko (often bridged, e.g. RENDER via Wormhole) has a known issuer behind
-  // its mint/freeze authority, so those are warnings rather than scam signals.
-  const largeCapListed = Boolean(info.coingecko_coin_id) && (num(t.market_cap_usd) ?? 0) > 100_000_000;
-  const isMajor = MAJORS.has(mint) || largeCapListed || /stablecoin|liquid staking|bridged|wrapped/.test(cats);
+  const isMajor = isStablecoinOrMajor(mint, info, t);
+  const priceChange24hPct = !top
+    ? null
+    : ownPools.length
+      ? num(top.price_change_percentage?.h24)
+      : await quoteTokenChange24h(top, mint, num(t.price_usd));
 
-  const { score, verdict, checks } = scoreToken({
+  const { score, verdict, checks, unverified } = scoreToken({
     liquidityUsd: num(t.total_reserve_in_usd),
     volume24hUsd: num(t.volume_usd?.h24),
     oldestPoolCreatedAt: oldest,
-    priceChange24hPct: top ? num(top.price_change_percentage?.h24) : null,
+    priceChange24hPct,
     top10HolderPct: top10,
     holderCount: info.holders?.count ?? null,
     mintAuthority: info.mint_authority,
@@ -96,12 +124,12 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
     fdvUsd: num(t.fdv_usd),
     liquidityUsd: num(t.total_reserve_in_usd),
     volume24hUsd: num(t.volume_usd?.h24),
-    priceChange24hPct: top ? num(top.price_change_percentage?.h24) : null,
+    priceChange24hPct,
     holderCount: info.holders?.count ?? null,
     topPool: top ? { address: top.address, name: top.name, dex: top.dex, createdAt: top.pool_created_at } : null,
     score,
     verdict,
-    headline: verdictHeadline(verdict, t.symbol ?? info.symbol),
+    headline: verdictHeadline(verdict, t.symbol ?? info.symbol, unverified),
     checks,
     fetchedAt: new Date().toISOString(),
     source: "CoinGecko",

@@ -1,5 +1,5 @@
 import "server-only";
-import { getPoolDailyOhlcv, getTokensMulti, type TokenMarket } from "./coingecko";
+import { getPoolOhlcv, getTokensMulti, type TokenMarket } from "./coingecko";
 import { getWalletHoldings } from "./solana";
 import { checkToken } from "./safety";
 import { MAJORS } from "./constants";
@@ -40,16 +40,21 @@ export type Digest = {
 };
 
 const MAX_LINES = 10;
-const MAX_RISK_CHECKS = 6;
 
-async function sevenDayAgoPrice(mint: string, poolId: string | undefined): Promise<number | null> {
+/**
+ * The token's price exactly 7 days ago, from its pool's hourly candles (newest first).
+ * Candles only exist for hours with trades, so we pick by timestamp: the last candle that closed at or before
+ * "now − 7 days". No trades since then means the price was still that close. 200 candles always reach back
+ * 7 days (a week has only 168 hours), so a missing value means the pool is younger than 7 days.
+ */
+async function sevenDayAgoPrice(mint: string, poolId: string | undefined, nowSec: number): Promise<number | null> {
   if (!poolId) return null;
   try {
-    const candles = await getPoolDailyOhlcv(poolId.replace(/^solana_/, ""), mint, 8);
-    // Newest first. Index 7 = the daily candle 7 days ago. Its close is the price at the end of that day.
-    if (candles.length < 8) return null;
-    const close = candles[7][4];
-    return Number.isFinite(close) && close > 0 ? close : null;
+    const candles = await getPoolOhlcv(poolId, mint, "hour", 200, 1800);
+    const target = nowSec - 7 * 86_400;
+    const ref = candles.find((c) => c[0] + 3600 <= target);
+    const close = ref?.[4];
+    return close != null && Number.isFinite(close) && close > 0 ? close : null;
   } catch {
     return null;
   }
@@ -89,7 +94,7 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
   await Promise.all(
     lines.map(async (l) => {
       const poolId = (tokens.get(l.mint) as any)?._topPoolIds?.[0];
-      const p7 = await sevenDayAgoPrice(l.mint, poolId);
+      const p7 = await sevenDayAgoPrice(l.mint, poolId, Math.floor(Date.now() / 1000));
       if (p7 != null) {
         l.price7dAgoUsd = p7;
         l.change7dUsd = l.amount * (l.priceUsd - p7);
@@ -98,9 +103,10 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
     }),
   );
 
-  // Safety re-check on the biggest non-major holdings.
+  // Safety re-check on every non-major holding we show. Anything left unchecked counts as unknown risk in the grade.
   const warnings: Digest["warnings"] = [];
-  const toCheck = lines.filter((l) => !MAJORS.has(l.mint)).slice(0, MAX_RISK_CHECKS);
+  const toCheck = lines.filter((l) => !MAJORS.has(l.mint));
+  let failedChecks = 0;
   await Promise.all(
     toCheck.map(async (l) => {
       try {
@@ -110,6 +116,7 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
         if (r.verdict === "high-risk") warnings.push({ symbol: l.symbol, mint: l.mint, verdict: r.verdict, reason: firstBad?.explain ?? "" });
       } catch {
         l.risk = null;
+        failedChecks++;
       }
     }),
   );
@@ -154,6 +161,7 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
   if (worstMover) summary.push(`Biggest drag: ${worstMover.symbol} (-${usd(Math.abs(worstMover.change7dUsd!))}, ${worstMover.change7dPct!.toFixed(1)}%).`);
   for (const w of warnings) summary.push(`Warning: ${w.symbol} looks high-risk. ${w.reason}`);
   if (piggyOut) summary.push(`Piggy bank "${piggyOut.goal.name}": ${usd(piggyOut.savedUsd)} of ${usd(piggyOut.goal.targetUsd)} (${piggyOut.progressPct.toFixed(0)}%).`);
+  if (failedChecks) summary.push(`We could not safety-check ${failedChecks} token(s) this time because CoinGecko did not answer. They count as unknown risk in your grade.`);
   if (unpricedCount) summary.push(`${unpricedCount} token(s) in your wallet have no market price (often airdrops or spam). Be careful interacting with them.`);
 
   return {

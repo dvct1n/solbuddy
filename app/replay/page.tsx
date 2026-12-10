@@ -47,27 +47,35 @@ function Replay() {
           </div>
           <p className="headline">
             {r.crash && r.leadHours != null
-              ? `SolBuddy would have flagged ${r.symbol} as high-risk ${r.leadHours} hours before it crashed ${r.crash.dropPct.toFixed(0)}% from its peak.`
-              : r.crash && r.firstRed
-                ? `${r.symbol} crashed ${r.crash.dropPct.toFixed(0)}% before our rules turned red. Our check would have been too late here.`
-                : r.crash
-                  ? `${r.symbol} crashed ${r.crash.dropPct.toFixed(0)}%, and the replayable signals never turned red.`
-                  : r.firstRed
-                    ? `No crash of 70%+ in this history. SolBuddy flagged ${r.symbol} as high-risk at ${fmtTime(r.firstRed.t)}.`
-                    : `No crash of 70%+ and no red flags in this history.`}
+              ? `SolBuddy was already flagging ${r.symbol} as high-risk ${r.leadHours} hours before it crashed ${r.crash.dropPct.toFixed(0)}% from its peak, and stayed red until the crash.`
+              : r.crash && r.firstRed && r.firstRed.t < r.crash.t
+                ? `${r.symbol} crashed ${r.crash.dropPct.toFixed(0)}%. Our check was red at ${fmtTime(r.firstRed.t)}, but it had cleared before the crash, so it would not have been warning you going in.`
+                : r.crash && r.firstRed
+                  ? `${r.symbol} crashed ${r.crash.dropPct.toFixed(0)}% before our rules turned red. Our check would have been too late here.`
+                  : r.crash
+                    ? `${r.symbol} crashed ${r.crash.dropPct.toFixed(0)}%, and the replayable signals never turned red.`
+                    : r.firstRed
+                      ? `No crash of 70%+ in ${r.coverage.truncated ? "the history we replayed" : "this history"}. SolBuddy flagged ${r.symbol} as high-risk at ${fmtTime(r.firstRed.t)}.`
+                      : `No crash of 70%+ and no red flags in ${r.coverage.truncated ? "the history we replayed" : "this history"}.`}
           </p>
+          {r.coverage.truncated && (
+            <p className="muted small" role="note">
+              This replay covers {fmtTime(r.coverage.from)} to {fmtTime(r.coverage.to)}, not the full history up to today, to keep it fast and within API limits.
+            </p>
+          )}
           <ReplayChart r={r} />
           <div className="stats">
             <div><span>Peak</span><b>{r.peak ? fmtPrice(r.peak.price) : "n/a"}</b></div>
             <div><span>Crash (−70% from peak)</span><b>{r.crash ? fmtTime(r.crash.t) : "none"}</b></div>
-            <div><span>First red flag</span><b>{r.firstRed ? fmtTime(r.firstRed.t) : "none"}</b></div>
+            <div><span>{r.redBeforeCrash ? "Red since (into the crash)" : "First red flag"}</span><b>{(r.redBeforeCrash ?? r.firstRed) ? fmtTime((r.redBeforeCrash ?? r.firstRed)!.t) : "none"}</b></div>
             <div><span>Price now</span><b>{r.priceNow != null ? fmtPrice(r.priceNow) : "n/a"}</b></div>
           </div>
-          {r.firstRed && <p><b>Why it turned red:</b> {r.firstRed.reasons.join("; ")}.</p>}
+          {(r.redBeforeCrash ?? r.firstRed) && <p><b>Why it turned red:</b> {(r.redBeforeCrash ?? r.firstRed)!.reasons.join("; ")}.</p>}
           <p className="muted small">
             How this works: every hour of the pool&apos;s history ({r.pool.name}) is re-scored with the same rules as the live check, using
-            what CoinGecko history allows: pool age, 24h price change and 24h volume at that hour. Mint/freeze authority and developer share are today&apos;s values.
-            Liquidity and holder data have no hourly history, so they are left out of the replay.
+            what CoinGecko history allows: pool age, 24h price change and 24h volume at that hour (real 24-hour windows; hours without trades count as no change).
+            Mint/freeze authority and developer share are today&apos;s values. On Solana an authority can be revoked but never added back, so &quot;enabled today&quot; means it was enabled all along.
+            Liquidity and holder data have no hourly history, so those checks are left out of the replay.
           </p>
           <Attribution />
         </section>

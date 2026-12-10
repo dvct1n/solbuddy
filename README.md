@@ -26,7 +26,7 @@ Live images rendered by the app from current CoinGecko data:
 
 | Ask SolBuddy share card (`/t/<mint>`) | Weekly Wrapped card (`/api/card`) |
 |---|---|
-| ![JUP safety card](https://solbuddy.vercel.app/t/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN/opengraph-image) | ![Wrapped card](https://solbuddy.vercel.app/api/card?wallet=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM&avoided=0) |
+| ![JUP safety card](https://solbuddy.vercel.app/t/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN/opengraph-image) | ![Wrapped card](https://solbuddy.vercel.app/api/card?wallet=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM |
 
 _TODO before submitting: add 2 UI screenshots (token check, Rug Replay) to `docs/`._
 
@@ -57,7 +57,7 @@ See [`.env.example`](.env.example). Summary:
 | `SOLANA_RPC_URL`, `NEXT_PUBLIC_SOLANA_RPC_URL` | recommended | Reading wallet balances and sending transactions. |
 | `JUPITER_API_KEY` | optional | Higher Jupiter rate limits. Works keyless. |
 | `NEXT_PUBLIC_APP_URL` | for Blinks/Telegram | Public https URL of your deployment. |
-| `TELEGRAM_BOT_TOKEN`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | for Telegram | The weekly digest bot. |
+| `TELEGRAM_BOT_TOKEN`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | for Telegram | The weekly digest bot. The webhook refuses every request (401) until `TELEGRAM_WEBHOOK_SECRET` is set and passed as `secret_token` to `setWebhook`. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | for Telegram | Stores which chat follows which wallet. Without it, an in-memory store is used (dev only). |
 | `CRON_SECRET` | for Telegram | Protects the weekly cron endpoint. |
 
@@ -86,8 +86,8 @@ CoinGecko is the data core of every feature. All calls are in [`lib/coingecko.ts
 | `GET /onchain/networks/solana/tokens/{address}/info` | Safety check: mint authority, freeze authority, honeypot flag, holder count and top-10 holder share, developer holding %, launchpad status, GeckoTerminal trust score. |
 | `GET /onchain/networks/solana/tokens/{address}?include=top_pools` | Safety check: price, liquidity (`total_reserve_in_usd`), 24h volume, market cap/FDV, pool creation dates (pool age), 24h price change. |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Weekly digest: prices for every token in a wallet in a few batched calls. |
-| `GET /onchain/networks/solana/pools/{pool}/ohlcv/day?token=…` | Weekly digest: price 7 days ago from daily candles, to compute weekly change and biggest movers. |
-| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?before_timestamp=…` | Rug Replay: full hourly history from the pool's creation, re-scored hour by hour. |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?token=…` | Weekly digest: the price exactly 7 days ago (picked by timestamp, since hours without trades have no candle), for weekly change and biggest movers. Safety check: a token's own 24h change when it only appears as the quote token of its pools. |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?before_timestamp=…` | Rug Replay: hourly history from the pool's creation (up to about 3,000 trading hours; the page says when it stops early), re-scored hour by hour with real 24-hour windows. |
 | `GET /search?query=…` + `GET /coins/{id}` | Resolve a typed symbol (e.g. "RENDER") to the real listed Solana mint, so look-alike scam tokens with the same ticker are not picked. |
 | `GET /onchain/search/pools?network=solana&query=…` | Lets newcomers type a symbol like "JUP" instead of an address. |
 
@@ -127,6 +127,8 @@ tests/                  scoring unit tests
 ## Limitations
 
 - The 7-day change assumes you held the same amounts all week. It is not a full trade-by-trade PnL.
+- Rug Replay has no history for liquidity, holders or authorities. Liquidity and holder checks are left out; mint/freeze authority and developer share use today's values (an authority can be revoked but never re-added on Solana, so "enabled today" was enabled all along). The warning lead time only counts the red stretch that ran unbroken into the crash.
+- The wallet grade only trusts tokens it could check. Holdings it could not check count as unknown risk, and the grade can't be an A unless at least 90% of the value was checked.
 - The safety score is a set of simple, transparent rules on CoinGecko data. It is not financial advice and can't catch every scam.
 
 ## License

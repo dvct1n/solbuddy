@@ -5,6 +5,7 @@ import { buildDigest } from "@/lib/digest";
 import { checkToken, resolveMint } from "@/lib/safety";
 import { isValidPubkey } from "@/lib/solana";
 import { getTokenMarket } from "@/lib/coingecko";
+import { MIN_WEEKLY_USD, MAX_WEEKLY_USD } from "@/lib/constants";
 
 export const maxDuration = 60;
 
@@ -19,8 +20,9 @@ const HELP = [
 ].join("\n");
 
 export async function POST(req: NextRequest) {
+  // Fail closed: without a configured secret anyone could forge updates for any chat.
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (secret && req.headers.get("x-telegram-bot-api-secret-token") !== secret) {
+  if (!secret || req.headers.get("x-telegram-bot-api-secret-token") !== secret) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
   const update = await req.json().catch(() => null);
@@ -71,8 +73,8 @@ export async function POST(req: NextRequest) {
       const [sym, weekly, target, ...nameParts] = args;
       const sub = await getSubscription(chatId);
       if (!sub?.wallet) await sendTelegram(chatId, "First tell me your wallet: /wallet &lt;address&gt;");
-      else if (!sym || !(Number(weekly) >= 1) || !(Number(target) > 0)) {
-        await sendTelegram(chatId, "Usage: /piggy JUP 10 500 Trip to Da Nang");
+      else if (!sym || !(Number(weekly) >= MIN_WEEKLY_USD) || !(Number(weekly) <= MAX_WEEKLY_USD) || !(Number(target) > 0)) {
+        await sendTelegram(chatId, `Usage: /piggy JUP 10 500 Trip to Da Nang\nThe weekly amount must be between $${MIN_WEEKLY_USD} and $${MAX_WEEKLY_USD}.`);
       } else {
         const mint = await resolveMint(sym);
         if (!mint) throw new Error(`No Solana token found for ${sym}`);

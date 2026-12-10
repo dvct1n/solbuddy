@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import { checkToken } from "@/lib/safety";
+import { isLikelyMint } from "@/lib/constants";
 
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -26,7 +27,7 @@ export default async function Image({ params }: { params: Promise<{ mint: string
   const { mint } = await params;
   let r;
   try {
-    r = await checkToken(mint);
+    r = isLikelyMint(mint) ? await checkToken(mint) : null;
   } catch {
     r = null;
   }
@@ -40,7 +41,7 @@ export default async function Image({ params }: { params: Promise<{ mint: string
           {logo ? <img src={logo} width={120} height={120} style={{ borderRadius: 60, marginRight: 32 }} /> : null}
           <div style={{ display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", fontSize: 80, fontWeight: 800 }}>{r ? r.symbol : "Unknown token"}</div>
-            <div style={{ display: "flex", fontSize: 28, color: "#8e9ab8" }}>{r ? r.name : mint.slice(0, 12) + "…"}</div>
+            <div style={{ display: "flex", fontSize: 28, color: "#8e9ab8" }}>{r ? r.name : "Not a token we could check"}</div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginLeft: "auto", border: `6px solid ${c}`, borderRadius: 32, padding: "16px 40px" }}>
             <div style={{ display: "flex", fontSize: 120, fontWeight: 900, color: c }}>{r ? r.score : "?"}</div>

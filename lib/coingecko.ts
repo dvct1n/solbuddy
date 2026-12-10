@@ -24,10 +24,24 @@ async function cg<T>(path: string, revalidateSeconds = 60): Promise<T> {
     next: { revalidate: revalidateSeconds },
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new CoinGeckoError(`CoinGecko ${res.status} on ${path}: ${body.slice(0, 200)}`, res.status);
+    // Keep the upstream body out of the message: these messages can reach the page.
+    throw new CoinGeckoError(
+      res.status === 404 ? "CoinGecko has no data for this token." : res.status === 429 ? "CoinGecko rate limit reached, try again in a minute." : `CoinGecko returned an error (${res.status}).`,
+      res.status,
+    );
   }
   return (await res.json()) as T;
+}
+
+/**
+ * Every address that goes into a URL path must be a plain base58 Solana address. This stops path tricks such as
+ * "../../search" from reaching other CoinGecko endpoints with the server's key.
+ */
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export function safeAddress(a: string): string {
+  const s = String(a ?? "").trim().replace(/^solana_/, "");
+  if (!BASE58.test(s)) throw new CoinGeckoError("Not a valid Solana address", 400);
+  return s;
 }
 
 // ---------- Types (only the fields we use) ----------
@@ -108,7 +122,7 @@ function toPool(item: JsonApiItem<any>): Pool {
 /** Security + holder info for one token: /onchain/networks/solana/tokens/{address}/info */
 export async function getTokenInfo(address: string): Promise<TokenInfo> {
   const r = await cg<{ data: JsonApiItem<TokenInfo> }>(
-    `/onchain/networks/solana/tokens/${address}/info`,
+    `/onchain/networks/solana/tokens/${safeAddress(address)}/info`,
     300,
   );
   return r.data.attributes;
@@ -117,7 +131,7 @@ export async function getTokenInfo(address: string): Promise<TokenInfo> {
 /** Market data + top pools for one token: /onchain/networks/solana/tokens/{address}?include=top_pools */
 export async function getTokenMarket(address: string): Promise<{ token: TokenMarket; pools: Pool[] }> {
   const r = await cg<{ data: JsonApiItem<TokenMarket>; included?: JsonApiItem<any>[] }>(
-    `/onchain/networks/solana/tokens/${address}?include=top_pools`,
+    `/onchain/networks/solana/tokens/${safeAddress(address)}?include=top_pools`,
   );
   return { token: r.data.attributes, pools: (r.included ?? []).filter((i) => i.type === "pool").map(toPool) };
 }
@@ -129,7 +143,7 @@ export async function getTokensMulti(
   const tokens = new Map<string, TokenMarket>();
   const pools = new Map<string, Pool>();
   for (let i = 0; i < addresses.length; i += 30) {
-    const chunk = addresses.slice(i, i + 30);
+    const chunk = addresses.slice(i, i + 30).map(safeAddress);
     const r = await cg<{ data: JsonApiItem<TokenMarket>[]; included?: JsonApiItem<any>[] }>(
       `/onchain/networks/solana/tokens/multi/${chunk.join(",")}?include=top_pools`,
     );
@@ -145,25 +159,30 @@ export async function getTopHolders(
   count = 10,
 ): Promise<{ rank: number; address: string; label: string | null; percentage: string }[]> {
   const r = await cg<{ data: { attributes: { holders: any[] } } }>(
-    `/onchain/networks/solana/tokens/${address}/top_holders?holders=${count}`,
+    `/onchain/networks/solana/tokens/${safeAddress(address)}/top_holders?holders=${Math.max(1, Math.min(50, Math.floor(count)))}`,
     600,
   );
   return r.data.attributes.holders;
 }
 
+export type Candle = [number, number, number, number, number, number];
+
 /**
- * Daily OHLCV for a pool, priced in USD for the given token:
- * /onchain/networks/solana/pools/{pool}/ohlcv/day?token={address}
- * Returns [timestamp, open, high, low, close, volume][] newest first.
+ * Recent OHLCV for a pool, priced in USD for the given token, newest first:
+ * /onchain/networks/solana/pools/{pool}/ohlcv/{hour|day}?token={address}
+ * Candles are only returned for periods with trades, so callers must select by timestamp, never by index.
  */
-export async function getPoolDailyOhlcv(
+export async function getPoolOhlcv(
   poolAddress: string,
   tokenAddress: string,
-  limit = 8,
-): Promise<[number, number, number, number, number, number][]> {
-  const r = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
-    `/onchain/networks/solana/pools/${poolAddress}/ohlcv/day?token=${tokenAddress}&limit=${limit}&currency=usd`,
-    1800,
+  timeframe: "hour" | "day",
+  limit: number,
+  revalidateSeconds = 900,
+): Promise<Candle[]> {
+  const qs = new URLSearchParams({ aggregate: "1", limit: String(Math.max(1, Math.min(1000, Math.floor(limit)))), currency: "usd", token: safeAddress(tokenAddress) });
+  const r = await cg<{ data: { attributes: { ohlcv_list: Candle[] } } }>(
+    `/onchain/networks/solana/pools/${safeAddress(poolAddress)}/ohlcv/${timeframe}?${qs}`,
+    revalidateSeconds,
   );
   return r.data.attributes.ohlcv_list;
 }
@@ -176,23 +195,31 @@ export async function getPoolHourlyOhlcv(
   poolAddress: string,
   tokenAddress: string,
   fromTs: number,
-  maxCandles = 2000,
-): Promise<[number, number, number, number, number, number][]> {
+  maxCandles = 3000,
+): Promise<{ candles: Candle[]; truncated: boolean }> {
   const byTs = new Map<number, [number, number, number, number, number, number]>();
   const now = Math.floor(Date.now() / 1000);
-  for (let end = fromTs + 1000 * 3600; byTs.size < maxCandles; end += 1000 * 3600) {
+  let reachedNow = false;
+  // At most 12 requests (about 500 days), so one replay can't burn the API quota.
+  for (let end = fromTs + 1000 * 3600, calls = 0; byTs.size < maxCandles && calls < 12; end += 1000 * 3600, calls++) {
     const before = Math.min(end, now);
     const qs = new URLSearchParams({
-      aggregate: "1", limit: "1000", currency: "usd", token: tokenAddress, before_timestamp: String(before),
+      aggregate: "1", limit: "1000", currency: "usd", token: safeAddress(tokenAddress), before_timestamp: String(before),
     });
     const r = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
-      `/onchain/networks/solana/pools/${poolAddress}/ohlcv/hour?${qs}`,
+      `/onchain/networks/solana/pools/${safeAddress(poolAddress)}/ohlcv/hour?${qs}`,
       900,
     );
     for (const c of r.data.attributes.ohlcv_list) if (c[0] >= fromTs - 3600) byTs.set(c[0], c);
-    if (before >= now) break;
+    if (before >= now) {
+      reachedNow = true;
+      break;
+    }
   }
-  return [...byTs.values()].sort((a, b) => a[0] - b[0]).slice(0, maxCandles);
+  const all = [...byTs.values()].sort((a, b) => a[0] - b[0]);
+  // Tell the caller when history was cut, so the page never claims "no crash" for hours it did not see.
+  const truncated = !reachedNow || all.length > maxCandles;
+  return { candles: all.slice(0, maxCandles), truncated };
 }
 
 /**
@@ -210,7 +237,7 @@ export async function findListedSolanaMint(query: string): Promise<string | null
     .slice(0, 3);
   for (const c of candidates) {
     const coin = await cg<{ platforms?: Record<string, string>; detail_platforms?: Record<string, { contract_address?: string }> }>(
-      `/coins/${c.id}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`,
+      `/coins/${encodeURIComponent(c.id)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`,
       3600,
     );
     const addr = coin.detail_platforms?.solana?.contract_address || coin.platforms?.solana;

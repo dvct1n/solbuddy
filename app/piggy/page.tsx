@@ -4,7 +4,7 @@ import Attribution from "@/components/Attribution";
 import TxStatus from "@/components/TxStatus";
 import { useActionTx } from "@/components/useActionTx";
 import Icon from "@/components/Icon";
-import { blinkUrl } from "@/lib/constants";
+import { MAX_WEEKLY_USD, MIN_WEEKLY_USD, blinkUrl } from "@/lib/constants";
 import type { SafetyReport } from "@/lib/safety";
 
 type Goal = { name: string; mint: string; symbol: string; weeklyUsd: number; targetUsd: number; createdAt: string };
@@ -21,7 +21,11 @@ export default function Piggy() {
 
   useEffect(() => {
     const g = localStorage.getItem(KEY);
-    if (g) setGoal(JSON.parse(g));
+    if (!g) return;
+    const saved = JSON.parse(g) as Goal;
+    // Goals saved before the limit existed are clamped, so the Blink never asks for an amount the Action refuses.
+    saved.weeklyUsd = Math.max(MIN_WEEKLY_USD, Math.min(MAX_WEEKLY_USD, Number(saved.weeklyUsd) || MIN_WEEKLY_USD));
+    setGoal(saved);
   }, []);
 
   useEffect(() => {
@@ -34,6 +38,9 @@ export default function Piggy() {
     setBusy(true);
     setErr(null);
     try {
+      const weekly = Number(form.weeklyUsd);
+      if (!(weekly >= MIN_WEEKLY_USD && weekly <= MAX_WEEKLY_USD)) throw new Error(`The weekly amount must be between $${MIN_WEEKLY_USD} and $${MAX_WEEKLY_USD}.`);
+      if (!(Number(form.targetUsd) > 0)) throw new Error("Set a goal amount above $0.");
       const res = await fetch(`/api/safety?token=${encodeURIComponent(form.token)}`);
       const r = await res.json();
       if (!res.ok) throw new Error(r.error);
@@ -63,7 +70,7 @@ export default function Piggy() {
         <form className="card form" onSubmit={create}>
           <label>Goal name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <label>Token to save in<input value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} placeholder="SOL, JUP or a mint address" /></label>
-          <label>Each week (USDC)<input type="number" min="1" value={form.weeklyUsd} onChange={(e) => setForm({ ...form, weeklyUsd: e.target.value })} /></label>
+          <label>Each week (USDC)<input type="number" min={MIN_WEEKLY_USD} max={MAX_WEEKLY_USD} value={form.weeklyUsd} onChange={(e) => setForm({ ...form, weeklyUsd: e.target.value })} /></label>
           <label>Goal (USD)<input type="number" min="1" value={form.targetUsd} onChange={(e) => setForm({ ...form, targetUsd: e.target.value })} /></label>
           <button disabled={busy}>{busy ? "Checking token…" : "Create piggy bank"}</button>
           {err && <p className="error" role="alert">{err}</p>}

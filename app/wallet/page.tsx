@@ -84,6 +84,7 @@ function WalletDigest() {
             <div className={`grade grade-${d.health.grade}`}>{d.health.grade}</div>
             <div>
               <b>Wallet health {d.health.score}/100</b>
+              {d.health.checkedPct < 100 && <span className="muted small"> · {d.health.checkedPct}% of value safety-checked</span>}
               <ul>{d.health.reasons.map((r, i) => <li key={i}>{r.text}</li>)}</ul>
             </div>
           </div>
@@ -113,7 +114,7 @@ function WalletDigest() {
                           {l.risk.verdict === "high-risk" ? "Risky" : l.risk.verdict === "be-careful" ? "Careful" : "OK"}
                         </span>
                       ) : (
-                        "Check"
+                        <span className="pill">Not checked</span>
                       )}
                     </a>
                   </td>
@@ -121,17 +122,18 @@ function WalletDigest() {
               ))}
             </tbody>
           </table></div>
-          <p className="muted small">7-day change assumes you held the same amounts all week (from daily CoinGecko pool prices).</p>
+          <p className="muted small">7-day change assumes you held the same amounts all week (from hourly CoinGecko pool prices, exactly 7 days back).</p>
           <h3><Icon name="gift" size={20} /> Your weekly Wrapped</h3>
           <p className="muted small">
             {avoided.length
-              ? `You checked and skipped ${avoided.length} high-risk token(s) this week: ${avoided.map((a) => a.symbol).join(", ")}. Nice save.`
-              : "Tokens you check and skip on SolBuddy this week show up here as risky tokens avoided."}
+              ? `On this device you checked ${avoided.length} high-risk token(s) this week and don't hold them: ${avoided.map((a) => a.symbol).join(", ")}. Nice save.`
+              : "High-risk tokens you check on this device and don't buy show up here."}
+            {" "}The share card below only uses live wallet data.
           </p>
-          <img className="wrapped" src={`/api/card?wallet=${d.wallet}&avoided=${avoided.length}`} alt="Weekly wallet card" />
+          <img className="wrapped" src={`/api/card?wallet=${d.wallet}`} alt="Weekly wallet card" />
           <ShareRow
-            url={`${APP_URL}/w/${d.wallet}?avoided=${avoided.length}`}
-            text={`My Solana wallet got a ${d.health.grade} on SolBuddy this week${avoided.length ? ` and I dodged ${avoided.length} risky token(s)` : ""}.`}
+            url={`${APP_URL}/w/${d.wallet}`}
+            text={`My Solana wallet got a ${d.health.grade} (${d.health.score}/100) on SolBuddy this week.`}
           />
           {BOT && (
             <a className="button" href={`https://t.me/${BOT}?start=${d.wallet}`} target="_blank" rel="noreferrer">

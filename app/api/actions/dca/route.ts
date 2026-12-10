@@ -3,7 +3,7 @@ import { PublicKey } from "@solana/web3.js";
 import { actionError, actionJson, optionsResponse, type ActionGetResponse } from "@/lib/actions";
 import { checkToken } from "@/lib/safety";
 import { buildSwapTransaction, getQuote } from "@/lib/jupiter";
-import { APP_URL, USDC_MINT, isLikelyMint } from "@/lib/constants";
+import { APP_URL, MAX_WEEKLY_USD, MIN_WEEKLY_USD, USDC_MINT, isLikelyMint } from "@/lib/constants";
 
 export const OPTIONS = optionsResponse;
 
@@ -12,7 +12,7 @@ function parse(req: NextRequest) {
   const usdAmt = Number(req.nextUrl.searchParams.get("usd"));
   if (!isLikelyMint(mint)) return { error: "Missing or invalid ?mint=" } as const;
   if (mint === USDC_MINT) return { error: "Your piggy bank token is already USDC, nothing to swap." } as const;
-  if (!(usdAmt >= 1 && usdAmt <= 1000)) return { error: "?usd must be between 1 and 1000" } as const;
+  if (!(usdAmt >= MIN_WEEKLY_USD && usdAmt <= MAX_WEEKLY_USD)) return { error: `?usd must be between ${MIN_WEEKLY_USD} and ${MAX_WEEKLY_USD}` } as const;
   return { mint, usdAmt } as const;
 }
 

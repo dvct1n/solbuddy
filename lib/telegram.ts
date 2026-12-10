@@ -1,7 +1,7 @@
 import "server-only";
 import type { Digest } from "./digest";
 import type { SafetyReport } from "./safety";
-import { APP_URL, blinkUrl } from "./constants";
+import { APP_URL, MAX_WEEKLY_USD, MIN_WEEKLY_USD, blinkUrl } from "./constants";
 import { usd } from "./scoring";
 
 type Button = { text: string; url: string };
@@ -48,10 +48,12 @@ export function digestMessage(d: Digest): { html: string; buttons: Button[][] } 
   ]];
   if (d.piggy) {
     const g = d.piggy.goal;
+    // Same range as the DCA Action, so the button always opens a working Blink (older goals may be larger).
+    const weekly = Math.max(MIN_WEEKLY_USD, Math.min(MAX_WEEKLY_USD, Number(g.weeklyUsd) || MIN_WEEKLY_USD));
     buttons.push([
       {
-        text: `🐷 Save this week: $${g.weeklyUsd} of ${g.symbol}`,
-        url: blinkUrl(`/api/actions/dca?mint=${g.mint}&usd=${g.weeklyUsd}`),
+        text: `🐷 Save this week: $${weekly} of ${g.symbol}`,
+        url: blinkUrl(`/api/actions/dca?mint=${g.mint}&usd=${weekly}`),
       },
     ]);
   }

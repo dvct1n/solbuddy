@@ -11,6 +11,8 @@ type Props = { params: Promise<{ mint: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { mint } = await params;
+  // Validate before any CoinGecko call: the path segment is user input.
+  if (!isLikelyMint(mint)) return { title: "SolBuddy token check" };
   try {
     const r = await checkToken(mint);
     const title = `${r.symbol}: SolBuddy safety score ${r.score}/100`;
@@ -32,7 +34,7 @@ export default async function TokenSharePage({ params }: Props) {
   try {
     r = await checkToken(mint);
   } catch (e: any) {
-    return <p className="error">Could not check this token: {String(e?.message ?? e)}</p>;
+    return <p className="error">Could not check this token right now{e?.status === 404 ? ": CoinGecko has no data for it" : ""}. Try again in a minute.</p>;
   }
   const tweet = `Asked SolBuddy about $${r.symbol}: ${r.score}/100 (${r.verdict.replace("-", " ")}). ${r.headline}`;
   return (

@@ -44,7 +44,17 @@ export type ScoreInput = {
   gtScore: number | null;
   launchpadCompleted: boolean | null | undefined;
   isStablecoinOrMajor?: boolean;
+  /** Checks to leave out entirely, e.g. in Rug Replay for data that has no history. */
+  skipChecks?: string[];
   now?: Date;
+};
+
+export type ScoreResult = {
+  score: number;
+  verdict: Verdict;
+  checks: Check[];
+  /** True when the key scam checks (mint, freeze, honeypot) could not run, so "looks OK" is not claimed. */
+  unverified: boolean;
 };
 
 const PENALTY: Record<CheckStatus, number> = { ok: 0, unknown: 4, warn: 12, bad: 35 };
@@ -72,7 +82,7 @@ function isYes(v: string | null | undefined): boolean | null {
   return true; // "yes" or an address
 }
 
-export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict; checks: Check[] } {
+export function scoreToken(input: ScoreInput): ScoreResult {
   const now = input.now ?? new Date();
   const checks: Check[] = [];
   // Long-lived, deeply liquid tokens: big holders are usually treasuries/exchanges and an active mint is usually
@@ -128,11 +138,13 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
       title: "Not owned by a few wallets",
       value: p == null ? "n/a" : `Top 10 own ${p.toFixed(1)}%`,
       status: input.isStablecoinOrMajor
-        ? p == null ? "unknown" : "ok"
+        ? p == null ? "unknown" : p > 70 ? "warn" : "ok"
         : p == null ? "unknown" : p > 50 ? (established ? "warn" : "bad") : p > 30 ? "warn" : "ok",
       explain:
         p == null
           ? "Holder data is not available for this token yet."
+          : input.isStablecoinOrMajor && p > 70
+            ? "Ten wallets hold most of the supply. For a major token these are usually exchanges, bridges or the issuer, but it still means a few parties control most of it."
           : p > 50 && !input.isStablecoinOrMajor
             ? established
               ? "Ten wallets own more than half of all tokens. For an older token these are often the team treasury, locked vesting or exchanges, but a big sale would still hurt the price."
@@ -286,6 +298,10 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
     });
   }
 
+  if (input.skipChecks?.length) {
+    const skip = new Set(input.skipChecks);
+    for (let i = checks.length - 1; i >= 0; i--) if (skip.has(checks[i].id)) checks.splice(i, 1);
+  }
   for (const c of checks) if (c.status === "warn" || c.status === "bad") c.issue = ISSUE[c.id];
 
   let score = 100;
@@ -294,12 +310,19 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
 
   const bads = checks.filter((c) => c.status === "bad").length;
   const hardStop = checks.some((c) => (c.id === "honeypot" || c.id === "freeze") && c.status === "bad");
-  const verdict: Verdict = hardStop || bads >= 2 || score < 45 ? "high-risk" : bads === 1 || score < 75 ? "be-careful" : "looks-ok";
+  let verdict: Verdict = hardStop || bads >= 2 || score < 45 ? "high-risk" : bads === 1 || score < 75 ? "be-careful" : "looks-ok";
 
-  return { score, verdict, checks };
+  // If none of the scam checks could run, we can't say the token "passes our basic checks".
+  const core = checks.filter((c) => c.id === "mint" || c.id === "freeze" || c.id === "honeypot");
+  const unverified = !input.isStablecoinOrMajor && core.length > 0 && core.every((c) => c.status === "unknown");
+  if (unverified && verdict === "looks-ok") verdict = "be-careful";
+
+  return { score, verdict, checks, unverified };
 }
 
-export function verdictHeadline(v: Verdict, symbol: string): string {
+export function verdictHeadline(v: Verdict, symbol: string, unverified = false): string {
+  if (unverified && v !== "high-risk")
+    return `We could not verify ${symbol}'s key safety facts (mint, freeze and honeypot data are missing). Treat it as risky and keep any buy small.`;
   switch (v) {
     case "looks-ok":
       return `${symbol} passes our basic checks. Nothing is ever risk-free, so only buy what you can afford to lose.`;

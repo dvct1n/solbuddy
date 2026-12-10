@@ -1,6 +1,7 @@
 import "server-only";
 import { getPoolHourlyOhlcv, getTokenInfo, getTokenMarket, tokenIdToAddress } from "./coingecko";
 import { replay, type ReplayResult } from "./replay-core";
+import { isStablecoinOrMajor } from "./safety";
 
 export type ReplayReport = ReplayResult & {
   address: string;
@@ -9,6 +10,8 @@ export type ReplayReport = ReplayResult & {
   image: string | null;
   pool: { address: string; name: string; createdAt: string | null };
   priceNow: number | null;
+  /** History covered by the replay, and whether it stops before today. */
+  coverage: { from: number; to: number; truncated: boolean };
   source: "CoinGecko";
 };
 
@@ -21,7 +24,7 @@ export async function replayToken(mint: string): Promise<ReplayReport> {
   if (!pool) throw Object.assign(new Error("No trading pool found for this token."), { status: 404 });
 
   const fromTs = pool.pool_created_at ? Math.floor(Date.parse(pool.pool_created_at) / 1000) : Math.floor(Date.now() / 1000) - 1000 * 3600;
-  const candles = await getPoolHourlyOhlcv(pool.address, mint, fromTs, 2000);
+  const { candles, truncated } = await getPoolHourlyOhlcv(pool.address, mint, fromTs);
   if (!candles.length) throw Object.assign(new Error("CoinGecko has no price history for this token's pool."), { status: 404 });
   const n = (v: unknown) => (v == null || v === "" ? null : Number(v));
   const result = replay(candles, pool.pool_created_at, {
@@ -29,6 +32,8 @@ export async function replayToken(mint: string): Promise<ReplayReport> {
     freezeAuthority: info.freeze_authority,
     isHoneypot: info.is_honeypot,
     developerHoldingPct: n(info.developer_holding_percentage),
+    // Same issuer/major rule as the live check, so e.g. USDC's mint authority is not treated as a scam signal.
+    isStablecoinOrMajor: isStablecoinOrMajor(mint, info, market.token),
   });
 
   // Zoom the chart on the story: from launch to a while after the crash (at least 2 days).
@@ -51,6 +56,7 @@ export async function replayToken(mint: string): Promise<ReplayReport> {
     image: info.image_url ?? null,
     pool: { address: pool.address, name: pool.name, createdAt: pool.pool_created_at },
     priceNow: n(market.token.price_usd),
+    coverage: { from: candles[0][0], to: candles[candles.length - 1][0], truncated },
     source: "CoinGecko",
   };
 }

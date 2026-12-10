@@ -123,7 +123,7 @@ export default async function Home() {
           <div className="window-body">
             <dl className="window-stats">
               <div><dt>Peak price</dt><dd>{rug.peak ? usd(rug.peak.price) : "n/a"}</dd></div>
-              <div><dt>Turned red</dt><dd className="bad">{rug.firstRed ? fmtUtc(rug.firstRed.t) : "never"}</dd></div>
+              <div><dt>Red since</dt><dd className="bad">{(rug.redBeforeCrash ?? rug.firstRed) ? fmtUtc((rug.redBeforeCrash ?? rug.firstRed)!.t) : "never"}</dd></div>
               <div><dt>Crash (−70%)</dt><dd>{rug.crash ? fmtUtc(rug.crash.t) : "none"}</dd></div>
               <div><dt>Warning lead</dt><dd className="ok">{rug.leadHours != null ? `${rug.leadHours} hours` : "n/a"}</dd></div>
             </dl>
@@ -190,7 +190,7 @@ export default async function Home() {
             icon="gift"
             tag="You come back"
             title="Weekly check-up + Wrapped"
-            body="Your wallet graded A–F every week: value, 7-day change, what helped, what hurt, risky tokens you avoided. Shareable card, delivered on Telegram on Mondays."
+            body="Your wallet graded A–F every week: value, 7-day change, what helped, what hurt, which holdings look risky. Shareable card, delivered on Telegram on Mondays."
             href="/wallet"
             cta="See my week"
           >
