@@ -12,6 +12,8 @@ export type Check = {
   value?: string;
   /** Short name of the problem when the check fails, e.g. "Low liquidity". */
   issue?: string;
+  /** Penalty multiplier (default 1). Expected issuer powers on major tokens count half. */
+  weight?: number;
 };
 
 const ISSUE: Record<string, string> = {
@@ -117,9 +119,12 @@ export function scoreToken(input: ScoreInput): ScoreResult {
       id: "age",
       title: "Has been trading for a while",
       value: d == null ? "n/a" : d < 1 ? `${Math.max(1, Math.round(d * 24))} hours` : `${Math.round(d)} days`,
-      status: d == null ? "unknown" : d < 3 ? "bad" : d < 14 ? "warn" : "ok",
+      // A major token's top pools can be new even though the token is years old, so pool age says nothing there.
+      status: input.isStablecoinOrMajor ? "ok" : d == null ? "unknown" : d < 3 ? "bad" : d < 14 ? "warn" : "ok",
       explain:
-        d == null
+        input.isStablecoinOrMajor
+          ? "A major, widely listed token. Its pools may be new, but the token itself is established."
+          : d == null
           ? "We could not tell when trading started."
           : d < 3
             ? "This token started trading only a few days ago. Most scams and crashes happen in the first days."
@@ -163,6 +168,7 @@ export function scoreToken(input: ScoreInput): ScoreResult {
       id: "mint",
       title: "No one can print more tokens",
       value: y == null ? "n/a" : y ? "Enabled" : "Disabled",
+      weight: input.isStablecoinOrMajor ? 0.5 : 1,
       status: y == null ? "unknown" : y ? (trusted ? "warn" : "bad") : "ok",
       explain:
         y == null
@@ -182,6 +188,7 @@ export function scoreToken(input: ScoreInput): ScoreResult {
       id: "freeze",
       title: "No one can freeze your tokens",
       value: y == null ? "n/a" : y ? "Enabled" : "Disabled",
+      weight: input.isStablecoinOrMajor ? 0.5 : 1,
       status: y == null ? "unknown" : y ? (trusted ? "warn" : "bad") : "ok",
       explain:
         y == null
@@ -305,7 +312,7 @@ export function scoreToken(input: ScoreInput): ScoreResult {
   for (const c of checks) if (c.status === "warn" || c.status === "bad") c.issue = ISSUE[c.id];
 
   let score = 100;
-  for (const c of checks) score -= PENALTY[c.status];
+  for (const c of checks) score -= PENALTY[c.status] * (c.weight ?? 1);
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   const bads = checks.filter((c) => c.status === "bad").length;

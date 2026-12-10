@@ -108,3 +108,9 @@ test("scoring: no 'passes our basic checks' when mint, freeze and honeypot are a
   assert.notEqual(r.verdict, "looks-ok");
   assert.doesNotMatch(verdictHeadline(r.verdict, "XYZ", r.unverified), /passes our basic checks/);
 });
+
+test("scoring: USDC-like major (new top pools, issuer authorities) is not flagged as new or risky", () => {
+  const r = scoreToken({ ...base, oldestPoolCreatedAt: new Date(Date.now() - 2 * 86400_000).toISOString(), mintAuthority: "yes", freezeAuthority: "yes", isHoneypot: "unknown", developerHoldingPct: null, isStablecoinOrMajor: true });
+  assert.equal(r.checks.find((c) => c.id === "age")!.status, "ok");
+  assert.equal(r.verdict, "looks-ok");
+});
