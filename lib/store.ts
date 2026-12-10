@@ -2,8 +2,9 @@ import "server-only";
 // Tiny key-value store. Uses Upstash Redis over REST when configured, otherwise an in-memory map
 // (fine for local development; subscriptions are lost on restart).
 
-const URL_ = process.env.UPSTASH_REDIS_REST_URL;
-const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
+// UPSTASH_* when set by hand; KV_REST_API_* when Upstash is connected through Vercel's Storage integration.
+const URL_ = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
 const mem = new Map<string, Map<string, string>>();
 
 async function redis(cmd: (string | number)[]): Promise<any> {

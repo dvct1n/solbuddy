@@ -61,7 +61,9 @@ See [`.env.example`](.env.example). Summary:
 | `NEXT_PUBLIC_APP_URL` | for Blinks/Telegram | Public https URL of your deployment. |
 | `TELEGRAM_BOT_TOKEN`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | for Telegram | The weekly digest bot. The webhook refuses every request (401) until `TELEGRAM_WEBHOOK_SECRET` is set and passed as `secret_token` to `setWebhook`. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | for Telegram | Stores which chat follows which wallet. Without it, an in-memory store is used (dev only). |
-| `CRON_SECRET` | for Telegram and Proof-of-Call | Protects the weekly cron and the hourly `/api/calls/tick` run. Also add it as a GitHub Actions secret: [`.github/workflows/calls.yml`](.github/workflows/calls.yml) calls the tick every hour (Vercel Hobby cron runs at most once a day). |
+| `CRON_SECRET` | for Telegram | Protects the weekly cron. The hourly Proof-of-Call run needs no secret: [`.github/workflows/calls.yml`](.github/workflows/calls.yml) sends a GitHub OIDC token that the app verifies against this repo's main branch (`CALLS_GITHUB_REPO`, default `dvct1n/solbuddy`). |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | alternative | Set automatically when Upstash is connected through Vercel Storage; used if the `UPSTASH_*` names are absent. |
+| `RECEIPT_CLUSTER` | optional | `mainnet` (default) or `devnet` for Proof-of-Call receipts. |
 | `RECEIPT_SIGNER_KEY` | for Proof-of-Call receipts | Secret key (base58 or JSON array) of a dedicated wallet with a little SOL. It only signs memo transactions holding batch hashes. Use a fresh wallet, never your main one. |
 
 API keys are only read on the server. Nothing secret is sent to the browser.

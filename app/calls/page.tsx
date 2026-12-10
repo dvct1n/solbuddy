@@ -124,7 +124,7 @@ export default async function CallsPage() {
                     <td><a href={`/api/calls?batch=${x.id}`}>{x.id}:00</a></td>
                     <td>{x.calls}</td>
                     <td><code>{short(x.hash)}</code></td>
-                    <td>{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}`} target="_blank" rel="noreferrer">{short(x.receipt.signature)} <Icon name="external" size={12} /></a> : "not committed"}</td>
+                    <td>{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}${x.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">{short(x.receipt.signature)}{x.receipt.cluster === "devnet" ? " (devnet)" : ""} <Icon name="external" size={12} /></a> : "not committed"}</td>
                     <td><VerifyBatch id={x.id} hash={x.hash} /></td>
                   </tr>
                 ))}

@@ -3,7 +3,11 @@ import "server-only";
 // The memo carries the sha256 of a batch of calls, so the calls can't be edited after the outcome is known.
 import { Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
+import { Connection } from "@solana/web3.js";
 import { rpc } from "./solana";
+
+/** "mainnet" (default) or "devnet". Each receipt records its cluster so Solscan links stay correct. */
+export const receiptCluster = (): "mainnet" | "devnet" => (process.env.RECEIPT_CLUSTER === "devnet" ? "devnet" : "mainnet");
 
 const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
@@ -17,10 +21,11 @@ function signer(): Keypair | null {
 
 export const hasReceiptSigner = () => Boolean(process.env.RECEIPT_SIGNER_KEY?.trim());
 
-export async function writeMemo(text: string): Promise<{ signature: string; signer: string } | null> {
+export async function writeMemo(text: string): Promise<{ signature: string; signer: string; cluster: "mainnet" | "devnet" } | null> {
   const kp = signer();
   if (!kp) return null;
-  const conn = rpc();
+  const cluster = receiptCluster();
+  const conn = cluster === "devnet" ? new Connection("https://api.devnet.solana.com", "confirmed") : rpc();
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
   const tx = new Transaction({ feePayer: kp.publicKey, blockhash, lastValidBlockHeight }).add(
     new TransactionInstruction({ programId: MEMO_PROGRAM, keys: [{ pubkey: kp.publicKey, isSigner: true, isWritable: false }], data: Buffer.from(text, "utf8") }),
@@ -28,5 +33,5 @@ export async function writeMemo(text: string): Promise<{ signature: string; sign
   tx.sign(kp);
   const signature = await conn.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
   await conn.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
-  return { signature, signer: kp.publicKey.toBase58() };
+  return { signature, signer: kp.publicKey.toBase58(), cluster };
 }

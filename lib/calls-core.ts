@@ -49,7 +49,7 @@ export type Batch = {
   calls: Call[];
   /** sha256 (hex) of canonicalBatch(calls). Committed on Solana in a memo. */
   hash: string;
-  receipt: { signature: string; signer: string } | null;
+  receipt: { signature: string; signer: string; cluster?: "mainnet" | "devnet" } | null;
 };
 
 export type Outcome = {
