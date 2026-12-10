@@ -1,9 +1,10 @@
 name: Proof-of-Call hourly run
 # Vercel Hobby cron runs at most once a day, so this hourly trigger lives in GitHub Actions.
+# Backups when GitHub skips a run: /api/calls/kick (public, throttled) is pinged by visitors and an external cron.
 # No shared secret: the job sends a GitHub OIDC token, which the app verifies (lib/ghoidc.ts).
 on:
   schedule:
-    - cron: "7 * * * *"
+    - cron: "11 * * * *"
   workflow_dispatch:
 permissions:
   id-token: write

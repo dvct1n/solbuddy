@@ -1,3 +1,4 @@
+import KickRun from "@/components/KickRun";
 import type { Metadata } from "next";
 import "./globals.css";
 import Providers from "@/components/Providers";
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <div className="ambient" aria-hidden="true"><span /><span /><span /></div>
         <Snowfall />
+        <KickRun />
         <Providers>
           <Nav />
           <main>{children}</main>
