@@ -1,0 +1,82 @@
+import { NextRequest } from "next/server";
+import { PublicKey } from "@solana/web3.js";
+import { actionError, actionJson, optionsResponse, type ActionGetResponse } from "@/lib/actions";
+import { checkToken } from "@/lib/safety";
+import { buildSwapTransaction, getQuote } from "@/lib/jupiter";
+import { APP_URL, SOL_MINT, isLikelyMint } from "@/lib/constants";
+import { usd } from "@/lib/scoring";
+
+export const OPTIONS = optionsResponse;
+
+const ICON: Record<string, string> = { "looks-ok": "🟢", "be-careful": "🟡", "high-risk": "🔴" };
+
+export async function GET(req: NextRequest) {
+  const mint = req.nextUrl.searchParams.get("mint") ?? "";
+  if (!isLikelyMint(mint)) return actionError("Missing or invalid ?mint=");
+  try {
+    const r = await checkToken(mint);
+    const issues = r.checks.filter((c) => c.status === "bad" || c.status === "warn").slice(0, 3);
+    const description = [
+      `${ICON[r.verdict]} Safety score ${r.score}/100. ${r.headline}`,
+      issues.length ? `Watch out: ${issues.map((i) => i.title.toLowerCase() + ` (${i.value})`).join("; ")}.` : "",
+      `Price ${usd(r.priceUsd)} · Liquidity ${usd(r.liquidityUsd)} · 24h vol ${usd(r.volume24hUsd)}.`,
+      "Swap routed by Jupiter. Data provided by CoinGecko.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const base = `/api/actions/swap?mint=${mint}`;
+    const body: ActionGetResponse = {
+      type: "action",
+      icon: r.image && r.image.startsWith("https://") ? r.image : `${APP_URL}/icon.svg`,
+      title: `Buy ${r.symbol} with a safety check`,
+      description,
+      label: `Buy ${r.symbol}`,
+      ...(r.verdict === "high-risk"
+        ? { disabled: true, error: { message: `Blocked by SolBuddy: ${r.symbol} looks high-risk.` } }
+        : {}),
+      links: {
+        actions: [
+          { type: "transaction", label: "0.05 SOL", href: `${base}&amount=0.05` },
+          { type: "transaction", label: "0.1 SOL", href: `${base}&amount=0.1` },
+          { type: "transaction", label: "0.25 SOL", href: `${base}&amount=0.25` },
+          {
+            type: "transaction",
+            label: `Buy ${r.symbol}`,
+            href: `${base}&amount={amount}`,
+            parameters: [{ name: "amount", label: "SOL amount", type: "number", required: true, min: 0.001, max: 50 }],
+          },
+        ],
+      },
+    };
+    return actionJson(body);
+  } catch (e: any) {
+    return actionError(`Could not check this token: ${e?.message ?? e}`, 502);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const mint = req.nextUrl.searchParams.get("mint") ?? "";
+  const amount = Number(req.nextUrl.searchParams.get("amount"));
+  if (!isLikelyMint(mint)) return actionError("Missing or invalid ?mint=");
+  if (!(amount >= 0.001 && amount <= 50)) return actionError("Amount must be between 0.001 and 50 SOL");
+  let account: string;
+  try {
+    account = new PublicKey(((await req.json()) as { account: string }).account).toBase58();
+  } catch {
+    return actionError("Invalid 'account' in request body");
+  }
+  try {
+    // Re-check at signing time so a stale Blink can never buy a token that has since turned dangerous.
+    const r = await checkToken(mint);
+    if (r.verdict === "high-risk") return actionError(`${r.symbol} looks high-risk right now, so SolBuddy will not build this swap.`, 403);
+    const quote = await getQuote({ inputMint: SOL_MINT, outputMint: mint, amount: BigInt(Math.round(amount * 1e9)) });
+    const transaction = await buildSwapTransaction(quote, account);
+    return actionJson({
+      type: "transaction",
+      transaction,
+      message: `Swapping ${amount} SOL for ${r.symbol} via Jupiter (safety score ${r.score}/100).`,
+    });
+  } catch (e: any) {
+    return actionError(`Could not build the swap: ${e?.message ?? e}`, 502);
+  }
+}

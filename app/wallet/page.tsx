@@ -1,0 +1,119 @@
+"use client";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useWallet } from "@solana/wallet-adapter-react";
+import Attribution from "@/components/Attribution";
+import type { Digest } from "@/lib/digest";
+
+const BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
+
+function fmt(n: number | null | undefined) {
+  if (n == null) return "n/a";
+  return n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: n < 1 ? 4 : 2 });
+}
+
+function WalletDigest() {
+  const params = useSearchParams();
+  const { publicKey } = useWallet();
+  const [address, setAddress] = useState(params.get("address") ?? "");
+  const [d, setD] = useState<Digest | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!address && publicKey) setAddress(publicKey.toBase58());
+  }, [publicKey, address]);
+
+  async function load(a: string) {
+    setLoading(true);
+    setErr(null);
+    setD(null);
+    try {
+      const goal = typeof window !== "undefined" ? localStorage.getItem("solbuddy:piggy") : null;
+      const g = goal ? JSON.parse(goal) : null;
+      const qs = new URLSearchParams({ wallet: a.trim() });
+      if (g) {
+        qs.set("pmint", g.mint); qs.set("psymbol", g.symbol); qs.set("pname", g.name);
+        qs.set("ptarget", String(g.targetUsd)); qs.set("pweekly", String(g.weeklyUsd));
+      }
+      const res = await fetch(`/api/digest?${qs}`);
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error);
+      setD(j);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (params.get("address")) load(params.get("address")!);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <>
+      <section className="hero">
+        <h1>How did my wallet do this week?</h1>
+        <p>A plain-language summary of any Solana wallet: value, weekly change, what helped, what hurt, and which tokens look risky. Read-only, no signature needed.</p>
+        <form className="search" onSubmit={(e) => { e.preventDefault(); load(address); }}>
+          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Solana wallet address" />
+          <button disabled={loading || !address}>{loading ? "Reading…" : "Show my week"}</button>
+        </form>
+      </section>
+      {err && <p className="error">{err}</p>}
+      {d && (
+        <section className="card">
+          <div className="stats big">
+            <div><span>Wallet value</span><b>{fmt(d.totalUsd)}</b></div>
+            <div><span>7-day change</span>
+              <b className={d.change7dUsd != null && d.change7dUsd < 0 ? "down" : "up"}>
+                {d.change7dUsd == null ? "n/a" : `${d.change7dUsd >= 0 ? "+" : ""}${fmt(d.change7dUsd)} (${d.change7dPct!.toFixed(1)}%)`}
+              </b>
+            </div>
+          </div>
+          <ul className="summary">{d.summary.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          {d.piggy && (
+            <div className="piggy-bar">
+              <span>🐷 {d.piggy.goal.name}</span>
+              <div className="bar"><div style={{ width: `${d.piggy.progressPct}%` }} /></div>
+              <span>{fmt(d.piggy.savedUsd)} / {fmt(d.piggy.goal.targetUsd)}</span>
+            </div>
+          )}
+          <table className="holdings">
+            <thead><tr><th>Token</th><th>Amount</th><th>Value</th><th>7d</th><th>Safety</th></tr></thead>
+            <tbody>
+              {d.lines.map((l) => (
+                <tr key={l.mint}>
+                  <td>{l.image && <img src={l.image} alt="" width={20} height={20} />} {l.symbol}</td>
+                  <td>{l.amount.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td>
+                  <td>{fmt(l.valueUsd)}</td>
+                  <td className={l.change7dPct != null && l.change7dPct < 0 ? "down" : "up"}>
+                    {l.change7dPct == null ? "new" : `${l.change7dPct.toFixed(1)}%`}
+                  </td>
+                  <td>
+                    <a href={`/?token=${l.mint}`}>
+                      {l.risk?.verdict === "high-risk" ? "🔴 risky" : l.risk?.verdict === "be-careful" ? "🟡 careful" : l.risk ? "🟢 ok" : "check"}
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted small">7-day change assumes you held the same amounts all week (from daily CoinGecko pool prices).</p>
+          {BOT && (
+            <a className="button" href={`https://t.me/${BOT}?start=${d.wallet}`} target="_blank" rel="noreferrer">
+              📬 Send me this every Monday on Telegram
+            </a>
+          )}
+          <Attribution at={d.generatedAt} />
+        </section>
+      )}
+    </>
+  );
+}
+
+export default function WalletPage() {
+  return <Suspense><WalletDigest /></Suspense>;
+}

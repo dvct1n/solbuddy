@@ -1,0 +1,164 @@
+import "server-only";
+import { getPoolDailyOhlcv, getTokensMulti, type TokenMarket } from "./coingecko";
+import { getWalletHoldings } from "./solana";
+import { checkToken } from "./safety";
+import { MAJORS } from "./constants";
+import { usd } from "./scoring";
+import type { PiggyGoal } from "./store";
+
+export type DigestLine = {
+  mint: string;
+  symbol: string;
+  name: string;
+  image: string | null;
+  amount: number;
+  priceUsd: number;
+  valueUsd: number;
+  price7dAgoUsd: number | null;
+  change7dUsd: number | null;
+  change7dPct: number | null;
+  risk?: { verdict: string; reason: string } | null;
+};
+
+export type Digest = {
+  wallet: string;
+  totalUsd: number;
+  total7dAgoUsd: number | null;
+  change7dUsd: number | null;
+  change7dPct: number | null;
+  lines: DigestLine[];
+  unpricedCount: number;
+  bestMover: DigestLine | null;
+  worstMover: DigestLine | null;
+  warnings: { symbol: string; mint: string; verdict: string; reason: string }[];
+  piggy?: { goal: PiggyGoal; savedUsd: number; progressPct: number } | null;
+  summary: string[];
+  generatedAt: string;
+  source: "CoinGecko";
+};
+
+const MAX_LINES = 10;
+const MAX_RISK_CHECKS = 6;
+
+async function sevenDayAgoPrice(mint: string, poolId: string | undefined): Promise<number | null> {
+  if (!poolId) return null;
+  try {
+    const candles = await getPoolDailyOhlcv(poolId.replace(/^solana_/, ""), mint, 8);
+    // Newest first. Index 7 = the daily candle 7 days ago. Its close is the price at the end of that day.
+    if (candles.length < 8) return null;
+    const close = candles[7][4];
+    return Number.isFinite(close) && close > 0 ? close : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Promise<Digest> {
+  const holdings = await getWalletHoldings(wallet);
+  const mints = holdings.map((h) => h.mint);
+  const { tokens } = mints.length ? await getTokensMulti(mints) : { tokens: new Map<string, TokenMarket>() };
+
+  let unpricedCount = 0;
+  const priced: DigestLine[] = [];
+  for (const h of holdings) {
+    const t = tokens.get(h.mint);
+    const price = t?.price_usd ? Number(t.price_usd) : NaN;
+    if (!t || !Number.isFinite(price)) {
+      unpricedCount++;
+      continue;
+    }
+    priced.push({
+      mint: h.mint,
+      symbol: t.symbol,
+      name: t.name,
+      image: t.image_url,
+      amount: h.amount,
+      priceUsd: price,
+      valueUsd: h.amount * price,
+      price7dAgoUsd: null,
+      change7dUsd: null,
+      change7dPct: null,
+    });
+  }
+  priced.sort((a, b) => b.valueUsd - a.valueUsd);
+  const lines = priced.filter((l) => l.valueUsd >= 0.5).slice(0, MAX_LINES);
+
+  // Weekly change from daily candles of each token's top pool.
+  await Promise.all(
+    lines.map(async (l) => {
+      const poolId = (tokens.get(l.mint) as any)?._topPoolIds?.[0];
+      const p7 = await sevenDayAgoPrice(l.mint, poolId);
+      if (p7 != null) {
+        l.price7dAgoUsd = p7;
+        l.change7dUsd = l.amount * (l.priceUsd - p7);
+        l.change7dPct = ((l.priceUsd - p7) / p7) * 100;
+      }
+    }),
+  );
+
+  // Safety re-check on the biggest non-major holdings.
+  const warnings: Digest["warnings"] = [];
+  const toCheck = lines.filter((l) => !MAJORS.has(l.mint)).slice(0, MAX_RISK_CHECKS);
+  await Promise.all(
+    toCheck.map(async (l) => {
+      try {
+        const r = await checkToken(l.mint);
+        const firstBad = r.checks.find((c) => c.status === "bad") ?? r.checks.find((c) => c.status === "warn");
+        l.risk = { verdict: r.verdict, reason: firstBad?.explain ?? "" };
+        if (r.verdict === "high-risk") warnings.push({ symbol: l.symbol, mint: l.mint, verdict: r.verdict, reason: firstBad?.explain ?? "" });
+      } catch {
+        l.risk = null;
+      }
+    }),
+  );
+
+  const totalUsd = priced.reduce((s, l) => s + l.valueUsd, 0);
+  const withHistory = lines.filter((l) => l.change7dUsd != null);
+  const change7dUsd = withHistory.length ? withHistory.reduce((s, l) => s + (l.change7dUsd ?? 0), 0) : null;
+  const coveredNow = withHistory.reduce((s, l) => s + l.valueUsd, 0);
+  const total7dAgoUsd = change7dUsd != null ? coveredNow - change7dUsd : null;
+  const change7dPct = change7dUsd != null && total7dAgoUsd ? (change7dUsd / total7dAgoUsd) * 100 : null;
+
+  const movers = [...withHistory].sort((a, b) => (b.change7dUsd ?? 0) - (a.change7dUsd ?? 0));
+  const bestMover = movers[0] && (movers[0].change7dUsd ?? 0) > 0 ? movers[0] : null;
+  const last = movers[movers.length - 1];
+  const worstMover = last && (last.change7dUsd ?? 0) < 0 ? last : null;
+
+  let piggyOut: Digest["piggy"] = null;
+  if (piggy) {
+    const held = priced.find((l) => l.mint === piggy.mint);
+    const savedUsd = held?.valueUsd ?? 0;
+    piggyOut = { goal: piggy, savedUsd, progressPct: piggy.targetUsd > 0 ? Math.min(100, (savedUsd / piggy.targetUsd) * 100) : 0 };
+  }
+
+  const summary: string[] = [];
+  summary.push(`Your wallet is worth about ${usd(totalUsd)} right now.`);
+  if (change7dUsd != null && change7dPct != null) {
+    const dir = change7dUsd >= 0 ? "up" : "down";
+    summary.push(
+      `If you held the same tokens all week, they are ${dir} ${usd(Math.abs(change7dUsd))} (${change7dPct >= 0 ? "+" : ""}${change7dPct.toFixed(1)}%) compared to 7 days ago.`,
+    );
+  }
+  if (bestMover) summary.push(`Biggest help: ${bestMover.symbol} (+${usd(bestMover.change7dUsd)}, ${bestMover.change7dPct!.toFixed(1)}%).`);
+  if (worstMover) summary.push(`Biggest drag: ${worstMover.symbol} (-${usd(Math.abs(worstMover.change7dUsd!))}, ${worstMover.change7dPct!.toFixed(1)}%).`);
+  for (const w of warnings) summary.push(`Warning: ${w.symbol} looks high-risk. ${w.reason}`);
+  if (piggyOut) summary.push(`Piggy bank "${piggyOut.goal.name}": ${usd(piggyOut.savedUsd)} of ${usd(piggyOut.goal.targetUsd)} (${piggyOut.progressPct.toFixed(0)}%).`);
+  if (unpricedCount) summary.push(`${unpricedCount} token(s) in your wallet have no market price (often airdrops or spam). Be careful interacting with them.`);
+
+  return {
+    wallet,
+    totalUsd,
+    total7dAgoUsd,
+    change7dUsd,
+    change7dPct,
+    lines,
+    unpricedCount,
+    bestMover,
+    worstMover,
+    warnings,
+    piggy: piggyOut,
+    summary,
+    generatedAt: new Date().toISOString(),
+    source: "CoinGecko",
+  };
+}

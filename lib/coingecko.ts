@@ -1,0 +1,187 @@
+// Thin, typed client for the CoinGecko API (onchain / GeckoTerminal endpoints + simple price).
+// The API key only ever lives on the server: this module must never be imported by client components.
+import "server-only";
+
+const PLAN = (process.env.COINGECKO_PLAN || "pro").toLowerCase();
+const BASE =
+  PLAN === "demo" ? "https://api.coingecko.com/api/v3" : "https://pro-api.coingecko.com/api/v3";
+const KEY_HEADER = PLAN === "demo" ? "x-cg-demo-api-key" : "x-cg-pro-api-key";
+
+export class CoinGeckoError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function cg<T>(path: string, revalidateSeconds = 60): Promise<T> {
+  const key = process.env.COINGECKO_API_KEY;
+  if (!key) throw new CoinGeckoError("COINGECKO_API_KEY is not set", 500);
+  const res = await fetch(`${BASE}${path}`, {
+    headers: { [KEY_HEADER]: key, accept: "application/json" },
+    next: { revalidate: revalidateSeconds },
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new CoinGeckoError(`CoinGecko ${res.status} on ${path}: ${body.slice(0, 200)}`, res.status);
+  }
+  return (await res.json()) as T;
+}
+
+// ---------- Types (only the fields we use) ----------
+
+export type TokenInfo = {
+  address: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+  image_url: string | null;
+  coingecko_coin_id: string | null;
+  gt_score: number | null;
+  gt_score_details?: Record<string, number> | null;
+  gt_verified?: boolean;
+  holders?: {
+    count: number | null;
+    distribution_percentage?: Record<string, string | null> | null;
+    last_updated?: string | null;
+  } | null;
+  mint_authority?: string | null;
+  freeze_authority?: string | null;
+  is_honeypot?: boolean | "unknown" | null;
+  developer_address?: string | null;
+  developer_holding_percentage?: string | null;
+  launchpad_details?: {
+    graduation_percentage: number | null;
+    completed: boolean | null;
+  } | null;
+  websites?: string[];
+  twitter_handle?: string | null;
+};
+
+export type TokenMarket = {
+  address: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+  image_url: string | null;
+  coingecko_coin_id: string | null;
+  price_usd: string | null;
+  fdv_usd: string | null;
+  market_cap_usd: string | null;
+  total_reserve_in_usd: string | null;
+  volume_usd: { h24: string | null };
+  last_trade_timestamp?: string | number | null;
+};
+
+export type Pool = {
+  id: string;
+  address: string;
+  name: string;
+  pool_created_at: string | null;
+  reserve_in_usd: string | null;
+  base_token_price_usd: string | null;
+  quote_token_price_usd: string | null;
+  price_change_percentage: Record<string, string | null>;
+  volume_usd: Record<string, string | null>;
+  transactions: Record<string, { buys: number; sells: number; buyers?: number | null; sellers?: number | null }>;
+  base_token_id: string;
+  quote_token_id: string;
+  dex: string;
+};
+
+type JsonApiItem<A> = { id: string; type: string; attributes: A; relationships?: any };
+
+function toPool(item: JsonApiItem<any>): Pool {
+  return {
+    id: item.id,
+    ...item.attributes,
+    base_token_id: item.relationships?.base_token?.data?.id ?? "",
+    quote_token_id: item.relationships?.quote_token?.data?.id ?? "",
+    dex: item.relationships?.dex?.data?.id ?? "",
+  };
+}
+
+// ---------- Endpoints ----------
+
+/** Security + holder info for one token: /onchain/networks/solana/tokens/{address}/info */
+export async function getTokenInfo(address: string): Promise<TokenInfo> {
+  const r = await cg<{ data: JsonApiItem<TokenInfo> }>(
+    `/onchain/networks/solana/tokens/${address}/info`,
+    300,
+  );
+  return r.data.attributes;
+}
+
+/** Market data + top pools for one token: /onchain/networks/solana/tokens/{address}?include=top_pools */
+export async function getTokenMarket(address: string): Promise<{ token: TokenMarket; pools: Pool[] }> {
+  const r = await cg<{ data: JsonApiItem<TokenMarket>; included?: JsonApiItem<any>[] }>(
+    `/onchain/networks/solana/tokens/${address}?include=top_pools`,
+  );
+  return { token: r.data.attributes, pools: (r.included ?? []).filter((i) => i.type === "pool").map(toPool) };
+}
+
+/** Market data for up to 30 tokens in one call: /onchain/networks/solana/tokens/multi/{addresses} */
+export async function getTokensMulti(
+  addresses: string[],
+): Promise<{ tokens: Map<string, TokenMarket>; pools: Map<string, Pool> }> {
+  const tokens = new Map<string, TokenMarket>();
+  const pools = new Map<string, Pool>();
+  for (let i = 0; i < addresses.length; i += 30) {
+    const chunk = addresses.slice(i, i + 30);
+    const r = await cg<{ data: JsonApiItem<TokenMarket>[]; included?: JsonApiItem<any>[] }>(
+      `/onchain/networks/solana/tokens/multi/${chunk.join(",")}?include=top_pools`,
+    );
+    for (const t of r.data) tokens.set(t.attributes.address, { ...t.attributes, _topPoolIds: t.relationships?.top_pools?.data?.map((p: any) => p.id) ?? [] } as any);
+    for (const p of r.included ?? []) if (p.type === "pool") pools.set(p.id, toPool(p));
+  }
+  return { tokens, pools };
+}
+
+/** Top holders (Analyst plan and above): /onchain/networks/solana/tokens/{address}/top_holders */
+export async function getTopHolders(
+  address: string,
+  count = 10,
+): Promise<{ rank: number; address: string; label: string | null; percentage: string }[]> {
+  const r = await cg<{ data: { attributes: { holders: any[] } } }>(
+    `/onchain/networks/solana/tokens/${address}/top_holders?holders=${count}`,
+    600,
+  );
+  return r.data.attributes.holders;
+}
+
+/**
+ * Daily OHLCV for a pool, priced in USD for the given token:
+ * /onchain/networks/solana/pools/{pool}/ohlcv/day?token={address}
+ * Returns [timestamp, open, high, low, close, volume][] newest first.
+ */
+export async function getPoolDailyOhlcv(
+  poolAddress: string,
+  tokenAddress: string,
+  limit = 8,
+): Promise<[number, number, number, number, number, number][]> {
+  const r = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
+    `/onchain/networks/solana/pools/${poolAddress}/ohlcv/day?token=${tokenAddress}&limit=${limit}&currency=usd`,
+    1800,
+  );
+  return r.data.attributes.ohlcv_list;
+}
+
+/** Search Solana pools by name/symbol: /onchain/search/pools?query=...&network=solana */
+export async function searchSolanaPools(query: string): Promise<Pool[]> {
+  const r = await cg<{ data: JsonApiItem<any>[] }>(
+    `/onchain/search/pools?query=${encodeURIComponent(query)}&network=solana`,
+    300,
+  );
+  return r.data.map(toPool);
+}
+
+export function tokenIdToAddress(id: string): string {
+  return id.replace(/^solana_/, "");
+}
+
+export const COINGECKO_ATTRIBUTION = {
+  text: "Data provided by CoinGecko",
+  url: "https://www.coingecko.com/en/api",
+};

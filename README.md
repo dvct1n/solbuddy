@@ -1,0 +1,109 @@
+# SolBuddy: your Solana wallet companion
+
+SolBuddy helps crypto newcomers on Solana do three things, in plain language:
+
+1. **Check before you buy.** Paste any Solana token (address or symbol) and get a 0–100 safety score with simple explanations: is there enough liquidity, how old is the pool, do a few wallets own most of it, can the creator print or freeze tokens, is it a honeypot. If it looks OK you can swap right away (Jupiter), in the app or through a shareable **Blink**. High-risk tokens are blocked.
+2. **Save steadily with a piggy bank.** Set a goal ("Trip to Da Nang, $300"), pick a token that passes the safety check, and save a fixed dollar amount each week in one tap (DCA). The safety check runs again every week; if the token turns risky, saving pauses.
+3. **Understand your week.** A weekly digest for any wallet: what it's worth, how it changed in 7 days, which token helped and which hurt, risk warnings for what you hold, and piggy bank progress. Delivered every Monday on **Telegram**, with a one-tap Blink to make this week's piggy bank deposit.
+
+The loop is **check → buy → track → come back every week**.
+
+> Built for the Superteam Earn "Long Tail: Consumer Apps with CoinGecko Data" track.
+
+## Screenshots
+
+_Add 2–4 screenshots or GIFs here before submitting (`docs/` folder)._
+
+## Quick start
+
+Requirements: Node.js 20+.
+
+```bash
+git clone <this repo>
+cd solbuddy
+npm install
+cp .env.example .env.local   # then fill in COINGECKO_API_KEY at minimum
+npm run dev                  # http://localhost:3000
+npm test                     # unit tests for the safety scoring
+```
+
+Only `COINGECKO_API_KEY` is required to try the token check and the wallet digest. Swapping needs a browser wallet (Phantom, Solflare, Backpack…) with a little SOL or USDC on mainnet.
+
+### Environment variables
+
+See [`.env.example`](.env.example). Summary:
+
+| Variable | Required | What for |
+|---|---|---|
+| `COINGECKO_API_KEY`, `COINGECKO_PLAN` | yes | All market and onchain data. `pro` for Analyst/Pro keys, `demo` for a Demo key (top holders need Analyst). |
+| `SOLANA_RPC_URL`, `NEXT_PUBLIC_SOLANA_RPC_URL` | recommended | Reading wallet balances and sending transactions. |
+| `JUPITER_API_KEY` | optional | Higher Jupiter rate limits. Works keyless. |
+| `NEXT_PUBLIC_APP_URL` | for Blinks/Telegram | Public https URL of your deployment. |
+| `TELEGRAM_BOT_TOKEN`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` | for Telegram | The weekly digest bot. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | for Telegram | Stores which chat follows which wallet. Without it, an in-memory store is used (dev only). |
+| `CRON_SECRET` | for Telegram | Protects the weekly cron endpoint. |
+
+API keys are only read on the server. Nothing secret is sent to the browser.
+
+### Deploy (Vercel)
+
+1. Import the repo in Vercel and add the env vars above.
+2. `vercel.json` already schedules `/api/cron/weekly` every Monday 01:00 UTC (08:00 in Vietnam).
+3. Telegram: create a bot with [@BotFather](https://t.me/BotFather), then register the webhook:
+
+```bash
+curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+  -d "url=$NEXT_PUBLIC_APP_URL/api/telegram" \
+  -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
+```
+
+Bot commands: `/wallet <address>`, `/digest`, `/check <token>`, `/piggy <symbol> <weekly $> <goal $> [name]`, `/stop`.
+
+## How CoinGecko API is used
+
+CoinGecko is the data core of every feature. All calls are in [`lib/coingecko.ts`](lib/coingecko.ts).
+
+| Endpoint | Used for |
+|---|---|
+| `GET /onchain/networks/solana/tokens/{address}/info` | Safety check: mint authority, freeze authority, honeypot flag, holder count and top-10 holder share, developer holding %, launchpad status, GeckoTerminal trust score. |
+| `GET /onchain/networks/solana/tokens/{address}?include=top_pools` | Safety check: price, liquidity (`total_reserve_in_usd`), 24h volume, market cap/FDV, pool creation dates (pool age), 24h price change. |
+| `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Weekly digest: prices for every token in a wallet in a few batched calls. |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/day?token=…` | Weekly digest: price 7 days ago from daily candles, to compute weekly change and biggest movers. |
+| `GET /onchain/search/pools?network=solana&query=…` | Lets newcomers type a symbol like "JUP" instead of an address. |
+| `GET /onchain/networks/solana/tokens/{address}/top_holders` | Available in the client for deeper holder analysis (Analyst plan). |
+
+The scoring rules live in [`lib/scoring.ts`](lib/scoring.ts) and are unit tested. Every screen, Blink and Telegram message that shows data says "Data provided by CoinGecko" with a link.
+
+## How Solana is used
+
+- **Wallet connection and signed transactions:** Solana Wallet Adapter (Wallet Standard), so Phantom, Solflare, Backpack and others work. Users sign every swap themselves.
+- **Solana Actions / Blinks:** [`/api/actions/swap`](app/api/actions/swap/route.ts) (buy a token after a safety check) and [`/api/actions/dca`](app/api/actions/dca/route.ts) (this week's piggy bank deposit) follow the Actions spec, with [`/actions.json`](app/actions.json/route.ts). The safety check runs again when the transaction is built, so an old Blink can never buy a token that has since turned dangerous. Blinks are shared from the app and sent as Telegram buttons (via dial.to).
+- **Swaps:** transactions are built by Jupiter's Swap API (`api.jup.ag/swap/v1`) and returned unsigned to the user's wallet.
+- **Onchain reads:** wallet SOL and SPL / Token-2022 balances are read directly from a Solana RPC (`getBalance`, `getParsedTokenAccountsByOwner`) for the weekly digest.
+
+## Project structure
+
+```
+app/
+  page.tsx              Token safety check + swap + Blink link
+  wallet/page.tsx       Weekly wallet digest
+  piggy/page.tsx        DCA piggy bank
+  api/safety            JSON safety report
+  api/digest            JSON wallet digest
+  api/actions/swap      Solana Action: safe buy
+  api/actions/dca       Solana Action: weekly piggy bank deposit
+  api/telegram          Telegram bot webhook
+  api/cron/weekly       Monday digest sender
+  actions.json          Actions rules for Blink clients
+lib/                    coingecko, scoring, safety, digest, solana, jupiter, telegram, store
+tests/                  scoring unit tests
+```
+
+## Limitations
+
+- The 7-day change assumes you held the same amounts all week. It is not a full trade-by-trade PnL.
+- The safety score is a set of simple, transparent rules on CoinGecko data. It is not financial advice and can't catch every scam.
+
+## License
+
+MIT

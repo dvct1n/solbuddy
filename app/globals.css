@@ -1,0 +1,58 @@
+:root { --bg:#0b1020; --card:#131a2e; --line:#243052; --text:#e8ecf7; --muted:#8e9ab8; --ok:#14f195; --warn:#ffc94d; --bad:#ff5d6c; --accent:#9945ff; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; line-height:1.5; }
+a { color:#b794ff; }
+main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+footer { text-align:center; color:var(--muted); font-size:13px; padding:24px; border-top:1px solid var(--line); }
+.nav { display:flex; align-items:center; gap:24px; padding:12px 24px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.nav nav { display:flex; gap:16px; flex:1; }
+.nav nav a { color:var(--muted); text-decoration:none; }
+.nav nav a.active { color:var(--text); font-weight:600; }
+.brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:18px; color:var(--text); text-decoration:none; }
+.hero h1 { font-size: 32px; margin: 16px 0 8px; }
+.hero p { color: var(--muted); max-width: 640px; }
+.search, .row { display:flex; gap:8px; margin:16px 0; align-items:center; }
+input { flex:1; background:#0e1427; border:1px solid var(--line); color:var(--text); padding:12px 14px; border-radius:10px; font-size:15px; min-width:0; }
+button, .button { background: linear-gradient(90deg, #14f195, #9945ff); color:#0b1020; font-weight:700; border:0; padding:12px 18px; border-radius:10px; cursor:pointer; font-size:15px; text-decoration:none; display:inline-block; }
+button:disabled { opacity:.5; cursor:not-allowed; }
+button.secondary { background:transparent; color:var(--muted); border:1px solid var(--line); margin-top:16px; }
+.chip { background:var(--card); color:var(--text); border:1px solid var(--line); padding:4px 12px; margin-right:6px; font-weight:500; }
+.examples { color: var(--muted); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; margin:16px 0; }
+.verdict-looks-ok { border-color: var(--ok); }
+.verdict-be-careful { border-color: var(--warn); }
+.verdict-high-risk { border-color: var(--bad); }
+.token-head { display:flex; gap:12px; align-items:center; }
+.token-head h2 { margin:0; font-size:22px; }
+.token-img { border-radius:50%; }
+.score { margin-left:auto; text-align:center; }
+.score-num { font-size:40px; font-weight:800; }
+.verdict-looks-ok .score-num, .verdict-looks-ok .score-label { color: var(--ok); }
+.verdict-be-careful .score-num, .verdict-be-careful .score-label { color: var(--warn); }
+.verdict-high-risk .score-num, .verdict-high-risk .score-label { color: var(--bad); }
+.headline { font-size:17px; font-weight:600; }
+.stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(120px,1fr)); gap:12px; margin:16px 0; }
+.stats div { background:#0e1427; border-radius:10px; padding:10px 12px; }
+.stats span { display:block; color:var(--muted); font-size:12px; }
+.stats.big b { font-size:26px; }
+.checks { list-style:none; padding:0; margin:0; }
+.check { display:flex; gap:12px; padding:10px 0; border-top:1px solid var(--line); }
+.check p { margin:2px 0 0; color:var(--muted); font-size:14px; }
+.check .icon { font-size:18px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.error { color: var(--bad); }
+.up { color: var(--ok); }
+.down { color: var(--bad); }
+.attribution { color:var(--muted); font-size:12px; margin-top:16px; }
+.tx.done { color: var(--ok); } .tx.error { color: var(--bad); }
+.summary li { margin: 6px 0; }
+.holdings { width:100%; border-collapse:collapse; margin:16px 0; font-size:14px; }
+.holdings th, .holdings td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+.holdings img { vertical-align:middle; border-radius:50%; }
+.piggy-bar { display:flex; align-items:center; gap:12px; margin:12px 0; }
+.bar { flex:1; height:10px; background:#0e1427; border-radius:5px; overflow:hidden; }
+.bar div { height:100%; background: linear-gradient(90deg, #14f195, #9945ff); }
+.form { display:grid; gap:12px; }
+.form label { display:grid; gap:6px; color:var(--muted); font-size:14px; }
+code { word-break: break-all; }
