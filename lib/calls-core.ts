@@ -41,6 +41,8 @@ export type Call = {
   score: number;
   verdict: Verdict;
   reasons: string[];
+  /** Where the token came from: CoinGecko new_pools (default) or trending_pools. Not part of the hashed text. */
+  source?: "new" | "trending";
 };
 
 export type Batch = {

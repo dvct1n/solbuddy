@@ -482,3 +482,5 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 @media (prefers-reduced-motion: reduce) {
   .night-scene .tw, .nm-aurora, .nm-mist, .ambient span { animation: none !important; }
 }
+
+.src-tag { margin-left: 6px; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; color: var(--ice); background: rgba(191, 227, 255, 0.1); }

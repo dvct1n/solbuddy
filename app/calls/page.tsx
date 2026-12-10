@@ -80,7 +80,7 @@ export default async function CallsPage() {
                 <tbody>
                   {rec.calledIt.map((c) => (
                     <tr key={c.batch + c.mint}>
-                      <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></td>
+                      <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag">trending</span>}</td>
                       <td>{fmt(c.at)}</td>
                       <td>{c.score}</td>
                       <td className="down">{signed(c.outcome.changePct)}</td>
@@ -100,7 +100,7 @@ export default async function CallsPage() {
                 <tbody>
                   {rec.latestBatch.map((c) => (
                     <tr key={c.batch + c.mint}>
-                      <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></td>
+                      <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag">trending</span>}</td>
                       <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
                       <td>{c.score}</td>
                       <td>{c.liquidityUsd != null ? `$${Math.round(c.liquidityUsd).toLocaleString()}` : "n/a"}</td>
@@ -119,7 +119,7 @@ export default async function CallsPage() {
               <tbody>
                 {rec.recent.map((c) => (
                   <tr key={c.batch + c.mint}>
-                    <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></td>
+                    <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag">trending</span>}</td>
                     <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
                     <td>{c.score}</td>
                     <td className={(c.outcome.changePct ?? 0) < 0 ? "down" : "up"}>{signed(c.outcome.changePct)}</td>
@@ -159,7 +159,7 @@ export default async function CallsPage() {
       <section className="card">
         <h2>How it works</h2>
         <ol className="small">
-          <li>Every hour: up to 40 new tokens from the newest Solana pools in CoinGecko&apos;s <code>new_pools</code> feed (up to 200 pools). Tradable DEX pools with $5K+ liquidity fill up to 30 slots; launchpad (bonding-curve) tokens fill the rest. From 18:00 UTC on 10 Dec 2026; before that, the 40 newest pools. Each is scored with the same rules as the token check, using CoinGecko token info (mint/freeze authority, honeypot, holders, developer share). A token whose info CoinGecko can&apos;t return is skipped, not scored.</li>
+          <li>Every hour: up to 40 tokens. Up to 15 established tokens from CoinGecko&apos;s <code>trending_pools</code> (DEX pools with $50K+ liquidity, no stablecoins, wrapped tokens or large caps), so the record covers the whole score range; then brand-new tokens from <code>new_pools</code> (up to 200 pools): tradable DEX pools with $5K+ liquidity first, launchpad (bonding-curve) tokens fill the rest. Trending tokens from about 19:00 UTC on 10 Dec 2026; before that only new pools. Each token is called once and scored with the same rules as the token check, using CoinGecko token info (mint/freeze authority, honeypot, holders, developer share). A token whose info CoinGecko can&apos;t return is skipped, not scored.</li>
           <li>The batch is stored and its sha256 is written on Solana in a memo, signed by SolBuddy&apos;s receipt wallet. If the memo fails it is retried for up to 2 hours; a batch that never makes it on-chain stays listed as &quot;not committed&quot; and is left out of every number on this page.</li>
           <li>{OUTCOME_HOURS} hours later: the price at exactly call time + {OUTCOME_HOURS}h is read from the pool&apos;s hourly CoinGecko candles for that window, so a late grading run gives the same answer. A drop of 70% or more counts as crashed. If CoinGecko can&apos;t return candles after 6 tries, the call is marked &quot;no data&quot; and left out.</li>
           <li>&quot;Verify on Solana&quot; rebuilds the batch text in your browser, hashes it, and compares it with the memo read straight from a Solana RPC node. Format (v2): <code>solbuddy-calls-v2</code>, the batch id, then one line per call <code>mint|pool|at|priceUsd|score|verdict</code>, sorted by mint in byte order, joined with newlines.</li>

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, tokenIdToAddress } from "./coingecko";
+import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, getTrendingSolanaPools, tokenIdToAddress } from "./coingecko";
+import { MAJORS } from "./constants";
 import { hget, hgetall, hset, hsetnx, tryLock } from "./store";
 import { receiptAddress, receiptCluster, writeMemo } from "./receipt";
 import {
@@ -19,6 +20,9 @@ const MAX_GRADE_ATTEMPTS = 6;
 const MAX_CALLS_PER_RUN = 40;
 const MAX_GRADES_PER_RUN = 120;
 const LAUNCHPAD_SAMPLE = 10;
+/** Established tokens from CoinGecko's trending pools, so the record has calls across the whole score range. */
+const TRENDING_SAMPLE = 15;
+const TRENDING_MIN_LIQUIDITY = 50_000;
 const LAUNCHPAD_DEXES = new Set(["pump-fun", "raydium-launchlab", "meteora-dbc", "moonshot", "boop-fun", "believe", "bonk-fun", "letsbonk-fun"]);
 
 const num = (v: unknown): number | null => {
@@ -56,18 +60,31 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   // Overlapping runs (scheduled + manual) must not both build and commit a batch for the same hour.
   if (!(await tryLock(`solbuddy:calls:lock:${id}`, 3600))) return null;
 
-  const pages = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null)));
+  const [pages, trendingPages] = await Promise.all([
+    Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null))),
+    Promise.all([1, 2, 3].map((p) => getTrendingSolanaPools(p).catch(() => null))),
+  ]);
   const seenNow = new Set<string>();
-  const candidates: { pool: any; token: any; mint: string }[] = [];
-  for (const page of pages) {
-    if (!page) continue;
-    for (const pool of page.pools) {
-      const mint = tokenIdToAddress(pool.base_token_id);
-      if (!mint || seenNow.has(mint)) continue;
-      seenNow.add(mint);
-      candidates.push({ pool, token: page.tokens.get(pool.base_token_id) ?? null, mint });
+  type Candidate = { pool: any; token: any; mint: string; source: "new" | "trending" };
+  const collect = (list: typeof pages, source: Candidate["source"]) => {
+    const out: Candidate[] = [];
+    for (const page of list) {
+      if (!page) continue;
+      for (const pool of page.pools) {
+        const mint = tokenIdToAddress(pool.base_token_id);
+        if (!mint || seenNow.has(mint) || MAJORS.has(mint)) continue;
+        seenNow.add(mint);
+        out.push({ pool, token: page.tokens.get(pool.base_token_id) ?? null, mint, source });
+      }
     }
-  }
+    return out;
+  };
+  // Trending first so a token that is both new and trending counts once, as trending.
+  const trending = collect(trendingPages, "trending").filter(
+    (c) => (num(c.pool.reserve_in_usd) ?? 0) >= TRENDING_MIN_LIQUIDITY && !LAUNCHPAD_DEXES.has(c.pool.dex)
+      && (num(c.pool.fdv_usd) ?? 0) < 2_000_000_000, // large caps are not what a newcomer needs checked
+  );
+  const candidates = collect(pages, "new");
   // Most brand-new pools are launchpad bonding curves that all score ~0. To learn something, each run takes mostly
   // tradable pools (a real DEX pool with at least $5K liquidity), plus a smaller sample of launchpad tokens.
   const isLaunchpad = (dex: string) => LAUNCHPAD_DEXES.has(dex);
@@ -82,18 +99,21 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
       max--;
     }
   };
-  await take(tradable, MAX_CALLS_PER_RUN - LAUNCHPAD_SAMPLE);
+  await take(trending, TRENDING_SAMPLE);
+  await take(tradable, MAX_CALLS_PER_RUN - LAUNCHPAD_SAMPLE - fresh.length);
   await take(launchpad, MAX_CALLS_PER_RUN - fresh.length);
 
   const calls = (
-    await mapLimit(fresh, 8, async ({ pool, token, mint }): Promise<Call | null> => {
+    await mapLimit(fresh, 8, async ({ pool, token, mint, source }): Promise<Call | null> => {
       // The score needs the security data (authorities, honeypot, holders). If CoinGecko can't give it, try once
       // more, then skip the token rather than commit a score SolBuddy would never show.
       const info = await getTokenInfo(mint)
         .catch(() => new Promise((r) => setTimeout(r, 1500)).then(() => getTokenInfo(mint)))
         .catch(() => null);
       if (!info) return null;
-      return buildCall(
+      // Stablecoins, wrapped and liquid-staking tokens are not rug candidates; leave them out.
+      if (/stablecoin|liquid staking|bridged|wrapped/.test(((info as any).categories ?? []).join(" ").toLowerCase())) return null;
+      const call = buildCall(
         {
           mint,
           symbol: token?.symbol ?? info?.symbol ?? "?",
@@ -116,6 +136,7 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
         },
         now,
       );
+      return call ? { ...call, source } : null;
     })
   ).filter((c): c is Call => c != null);
   if (!calls.length) return null;
