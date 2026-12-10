@@ -81,6 +81,7 @@ export default async function Home() {
       {/* ---------- Hero ---------- */}
       <section className="hero-panel" aria-labelledby="hero-title">
         <div className="ring" aria-hidden="true" />
+        <div className="hero-center">
         <a className="live-pill" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
           <span className="dot" aria-hidden="true" /> Live on Solana mainnet · Data by CoinGecko
         </a>
@@ -88,6 +89,7 @@ export default async function Home() {
           SolBuddy
           <span className="sub"><span className="dim">check before you </span>buy</span>
         </h1>
+        </div>
         <div className="hero-foot">
           <div className="hero-copy">
             <p className="caption">A Solana wallet companion for crypto newcomers</p>
