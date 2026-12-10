@@ -6,8 +6,8 @@ import bs58 from "bs58";
 import { Connection } from "@solana/web3.js";
 import { rpc } from "./solana";
 
-/** "mainnet" (default) or "devnet". Each receipt records its cluster so Solscan links stay correct. */
-export const receiptCluster = (): "mainnet" | "devnet" => (process.env.RECEIPT_CLUSTER === "devnet" ? "devnet" : "mainnet");
+/** "devnet" (default, free) or "mainnet". Each receipt records its cluster so Solscan links stay correct. */
+export const receiptCluster = (): "mainnet" | "devnet" => (process.env.RECEIPT_CLUSTER === "mainnet" ? "mainnet" : "devnet");
 
 const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 

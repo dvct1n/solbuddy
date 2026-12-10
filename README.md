@@ -8,7 +8,7 @@ SolBuddy helps crypto newcomers on Solana do three things, in plain language:
 
 The loop is **check → buy → track → come back every week**.
 
-**Proof-of-Call: a safety score with a public, tamper-proof track record** (`/calls`). Every token checker says it is accurate; SolBuddy proves it. Every hour it scores the newest Solana tokens from CoinGecko's `new_pools` feed, writes the sha256 of those calls on Solana mainnet (memo) *before* anyone knows how they end, and 24 hours later grades each call from CoinGecko's hourly candles. The result is a live scoreboard ("tokens we called high-risk crashed X% of the time") and, on every check of a brand-new token, a line a newcomer understands: *"8 out of 10 new tokens with a score like this lost 70%+ within 24 hours."* Anyone can recompute a batch hash in the browser and compare it with the memo on Solscan.
+**Proof-of-Call: a safety score with a public, tamper-proof track record** (`/calls`). Every token checker says it is accurate; SolBuddy proves it. Every hour it scores the newest Solana tokens from CoinGecko's `new_pools` feed, writes the sha256 of those calls on Solana (memo) *before* anyone knows how they end, and 24 hours later grades each call from CoinGecko's hourly candles. The result is a live scoreboard ("tokens we called high-risk crashed X% of the time") and, on every check of a brand-new token, a line a newcomer understands: *"8 out of 10 new tokens with a score like this lost 70%+ within 24 hours."* Anyone can recompute a batch hash in the browser and compare it with the memo on Solscan.
 
 Plus three extras:
 
@@ -63,7 +63,7 @@ See [`.env.example`](.env.example). Summary:
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | for Telegram | Stores which chat follows which wallet. Without it, an in-memory store is used (dev only). |
 | `CRON_SECRET` | for Telegram | Protects the weekly cron. The hourly Proof-of-Call run needs no secret: [`.github/workflows/calls.yml`](.github/workflows/calls.yml) sends a GitHub OIDC token that the app verifies against this repo's main branch (`CALLS_GITHUB_REPO`, default `dvct1n/solbuddy`). |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | alternative | Set automatically when Upstash is connected through Vercel Storage; used if the `UPSTASH_*` names are absent. |
-| `RECEIPT_CLUSTER` | optional | `mainnet` (default) or `devnet` for Proof-of-Call receipts. |
+| `RECEIPT_CLUSTER` | optional | `devnet` (default, free SOL from a faucet) or `mainnet` for Proof-of-Call receipts. |
 | `RECEIPT_SIGNER_KEY` | for Proof-of-Call receipts | Secret key (base58 or JSON array) of a dedicated wallet with a little SOL. It only signs memo transactions holding batch hashes. Use a fresh wallet, never your main one. |
 
 API keys are only read on the server. Nothing secret is sent to the browser.
@@ -105,7 +105,7 @@ The scoring rules live in [`lib/scoring.ts`](lib/scoring.ts) and are unit tested
 - **Ask SolBuddy links:** `/t/<mint>` is mapped in `actions.json` to the swap Action, so the plain share link becomes a Blink on X once the domain is registered with the Blinks registry (https://dial.to/register).
 - **Solana Actions / Blinks:** [`/api/actions/swap`](app/api/actions/swap/route.ts) (buy a token after a safety check) and [`/api/actions/dca`](app/api/actions/dca/route.ts) (this week's piggy bank deposit) follow the Actions spec, with [`/actions.json`](app/actions.json/route.ts). The safety check runs again when the transaction is built, so an old Blink can never buy a token that has since turned dangerous. Blinks are shared from the app and sent as Telegram buttons (via dial.to).
 - **Swaps:** transactions are built by Jupiter's Swap API (`api.jup.ag/swap/v1`) and returned unsigned to the user's wallet.
-- **Proof-of-Call receipts:** each hourly batch of calls is committed on Solana mainnet with the SPL Memo program (`SolBuddy calls <hour> n=<count> sha256=<hash>`), signed by SolBuddy's receipt wallet. Because the memo is on-chain before the 24h outcome exists, the track record can't be edited after the fact. See [`lib/receipt.ts`](lib/receipt.ts) and [`lib/calls-core.ts`](lib/calls-core.ts).
+- **Proof-of-Call receipts:** each hourly batch of calls is committed on Solana (devnet by default, mainnet with `RECEIPT_CLUSTER=mainnet`) with the SPL Memo program (`SolBuddy calls <hour> n=<count> sha256=<hash>`), signed by SolBuddy's receipt wallet. Because the memo is on-chain before the 24h outcome exists, the track record can't be edited after the fact. See [`lib/receipt.ts`](lib/receipt.ts) and [`lib/calls-core.ts`](lib/calls-core.ts).
 - **Onchain reads:** wallet SOL and SPL / Token-2022 balances are read directly from a Solana RPC (`getBalance`, `getParsedTokenAccountsByOwner`) for the weekly digest.
 
 ## Project structure

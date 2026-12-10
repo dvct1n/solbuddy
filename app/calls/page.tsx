@@ -137,7 +137,7 @@ export default async function CallsPage() {
         <h2>How it works</h2>
         <ol className="small">
           <li>Every hour: the newest Solana pools from CoinGecko&apos;s <code>new_pools</code> feed (up to 40 new tokens), each scored with the same rules as the token check, using CoinGecko token info (mint/freeze authority, honeypot, holders, developer share).</li>
-          <li>The batch is stored and its sha256 is written on Solana mainnet in a memo, signed by SolBuddy&apos;s receipt wallet.</li>
+          <li>The batch is stored and its sha256 is written on Solana in a memo, signed by SolBuddy&apos;s receipt wallet.</li>
           <li>{OUTCOME_HOURS} hours later: the price at exactly call time + {OUTCOME_HOURS}h is read from the pool&apos;s hourly CoinGecko candles. A drop of 70% or more counts as crashed.</li>
         </ol>
         <Attribution />
