@@ -57,7 +57,7 @@ a { color: var(--accent-2); text-underline-offset: 3px; }
 a:hover { color: #9ee5ff; }
 :focus-visible { outline: 3px solid rgba(10, 132, 255, 0.75); outline-offset: 3px; border-radius: 12px; }
 
-main { max-width: 920px; margin: 0 auto; padding: 32px 20px 120px; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 120px; }
 
 /* ---------- Glass material ---------- */
 .glass,
@@ -254,7 +254,7 @@ footer { text-align: center; color: var(--text-3); font-size: 13px; padding: 24p
 .live-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: var(--radius-pill); color: var(--text-2); font-size: 14px; font-weight: 500; text-decoration: none; min-height: 40px; }
 .live-pill:hover { color: var(--text); }
 .live-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px rgba(48, 209, 88, 0.2); }
-.landing-hero h1 { font-size: clamp(40px, 7.5vw, 80px); line-height: 1.02; letter-spacing: -2.4px; font-weight: 800; margin: 24px 0 18px; }
+.landing-hero h1 { font-size: clamp(38px, 6.4vw, 72px); line-height: 1.02; letter-spacing: -2.4px; font-weight: 800; margin: 24px 0 18px; }
 .landing-hero h1 .grad { display: block; background: linear-gradient(90deg, #64d2ff, #0a84ff 45%, #30d158); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 6px; }
 .lede { color: var(--text-2); font-size: 19px; max-width: 680px; margin: 0 auto; }
 .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 28px 0 14px; }
@@ -324,3 +324,6 @@ footer { text-align: center; color: var(--text-3); font-size: 13px; padding: 24p
 .limits p { margin: 6px 0 0; }
 .navlink .badge { margin-left: 2px; }
 @media (max-width: 1000px) { .navlink .badge { display: none; } }
+.landing-hero .lede { max-width: 720px; }
+.check-tool, .card, .hero { max-width: 920px; margin-left: auto; margin-right: auto; }
+.window { max-width: 1000px; margin-left: auto; margin-right: auto; }
