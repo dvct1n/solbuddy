@@ -7,7 +7,10 @@ import ReplayChart from "@/components/ReplayChart";
 import { checkToken, type SafetyReport } from "@/lib/safety";
 import { replayToken, type ReplayReport } from "@/lib/replay";
 import { usd } from "@/lib/scoring";
-import { getPublicRecord, type PublicRecord } from "@/lib/calls";
+import { getBatch, getPublicRecord, type PublicRecord } from "@/lib/calls";
+import { MIN_CALIBRATION_SAMPLES, type Batch } from "@/lib/calls-core";
+import { PICK_WINDOW_HOURS, roundCalls } from "@/lib/game-core";
+import { getGameBoard, type GameBoard } from "@/lib/game";
 
 // The landing page shows real, cached CoinGecko data and the live Proof-of-Call record (refreshed every 5 minutes).
 export const revalidate = 300;
@@ -82,6 +85,17 @@ export default async function Home() {
     safe<PublicRecord | null>(getPublicRecord()),
   ]);
   const board = rec?.board;
+  // Beat the Bot: the round that is open now (the newest batch committed on Solana, for 2 hours).
+  const latestCommitted = rec?.batches.find((b) => b.receipt);
+  const [roundBatch, game] = await Promise.all([
+    latestCommitted ? safe<Batch | null>(getBatch(latestCommitted.id)) : Promise.resolve(null),
+    safe<GameBoard | null>(getGameBoard()),
+  ]);
+  const closesAt = roundBatch ? roundBatch.at + PICK_WINDOW_HOURS * 3600 : 0;
+  const roundOpen = Boolean(roundBatch) && closesAt > Math.floor(Date.now() / 1000);
+  const roundTokens = roundBatch && roundOpen ? roundCalls(roundBatch) : [];
+  const leader = game?.leaderboard[0];
+  const cal = rec?.calibration;
   const red = board?.byVerdict["high-risk"];
   const lastReceipt = rec?.batches.find((b) => b.receipt);
   const solscan = (sig: string, cluster?: string) => `https://solscan.io/tx/${sig}${cluster === "devnet" ? "?cluster=devnet" : ""}`;
@@ -199,34 +213,53 @@ export default async function Home() {
             )}
           </FeatureCard>
           <FeatureCard
-            badge="NEW"
             icon="ok"
             tag="You verify"
             title="A score with receipts"
-            body="Every hour SolBuddy calls the newest Solana tokens and writes the calls on Solana. 24 hours later it grades itself in public. New tokens show real odds: how often tokens like this crashed."
-            href="/calls"
+            body="Every hour SolBuddy calls the newest Solana tokens and writes the calls on Solana before anyone knows the outcome. 24 hours later it grades itself in public, and turns the score into a crash probability it has to prove."
+            href="/calls#model"
             cta="See the track record"
           >
-            {red && red.graded > 0 && (
-              <div className="mini-verdict verdict-high-risk">
-                <span className="mini-score">{Math.round((red.crashRate ?? 0) * 100)}%</span>
-                <span><b>of tokens called red</b> crashed within 24h ({red.graded} graded)</span>
+            {cal ? (
+              <div className="mini-cal" aria-label="Crash probability by score">
+                <div className="mini-cal-bars">
+                  {cal.bins.map((b) => <span key={b.min} style={{ height: `${Math.max(4, b.p * 100)}%` }} title={`${b.min}-${b.max}: ${Math.round(b.p * 100)}%`} />)}
+                </div>
+                <span className="muted small">Crash chance by score, low → high · {cal.graded.toLocaleString()} graded calls</span>
+              </div>
+            ) : (
+              <div className="mini-verdict">
+                <span className="mini-score">{board ? board.calls.toLocaleString() : "0"}</span>
+                <span>
+                  <b>tokens called</b>, receipts on Solana
+                  <br />
+                  <span className="muted small">
+                    {board ? `${board.overall.graded.toLocaleString()} of ${MIN_CALIBRATION_SAMPLES} graded calls needed for the probability model` : "First grades 24h after the first call"}
+                  </span>
+                </span>
               </div>
             )}
           </FeatureCard>
           <FeatureCard
-            icon="gift"
-            tag="You come back"
-            title="Weekly check-up + Wrapped"
-            body="Your wallet graded A–F every week: value, 7-day change, what helped, what hurt, which holdings look risky. Shareable card, delivered on Telegram on Mondays."
-            href="/wallet"
-            cta="See my week"
+            badge="NEW"
+            icon="target"
+            tag="You play"
+            title="Beat the Bot"
+            body="Five fresh tokens every hour. Call crash or survive, sign with your wallet (free), and see in 24 hours if you spot rugs better than SolBuddy. Picks go on Solana too."
+            href="/play"
+            cta={roundOpen ? "Play this round" : "See the leaderboard"}
           >
-            <div className="mini-grades" aria-hidden="true">
-              {["A", "B", "C", "D", "F"].map((g) => (
-                <span key={g} className={`grade-chip grade-${g}`}>{g}</span>
-              ))}
-            </div>
+            {roundOpen ? (
+              <div className="mini-round">
+                <span className="muted small">Round {roundBatch!.id.slice(11)}:00 UTC · open until {new Date(closesAt * 1000).toISOString().slice(11, 16)} UTC</span>
+                <div className="mini-round-tokens">
+                  {roundTokens.map((c) => <span key={c.mint} className="chip-mini">${c.symbol.replace(/^\$/, "")}</span>)}
+                </div>
+              </div>
+            ) : (
+              <div className="mini-round"><span className="muted small">A new round opens a few minutes past every hour.</span></div>
+            )}
+            {leader && <p className="muted small mini-leader">Leader: <code>{leader.wallet.slice(0, 4)}…{leader.wallet.slice(-4)}</code> · {leader.correct}/{leader.counted} correct</p>}
           </FeatureCard>
         </div>
         <p className="also">
@@ -234,7 +267,7 @@ export default async function Home() {
           <Link href={`/replay?token=${DEMO_RUG}`} className="chip"><Icon name="rewind" size={16} /> Rug Replay</Link>
           <Link href="/piggy" className="chip"><Icon name="piggy" size={16} /> Piggy bank (DCA)</Link>
           <Link href={`/t/${DEMO_SAFE}`} className="chip"><Icon name="share" size={16} /> Ask SolBuddy links</Link>
-          <Link href="/wallet" className="chip"><Icon name="send" size={16} /> Telegram digest</Link>
+          <Link href="/wallet" className="chip"><Icon name="gift" size={16} /> Weekly check-up + Wrapped</Link>
         </p>
       </section>
 

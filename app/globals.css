@@ -523,3 +523,12 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 .play-done p { margin: 0; }
 @media (max-width: 600px) { .play-list li { grid-template-columns: 1fr; } .play-choice .pick { flex: 1; } }
 #model { scroll-margin-top: 140px; }
+
+/* Feature card minis: calibration bars and the open Beat the Bot round */
+.mini-cal { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-2); }
+.mini-cal-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; }
+.mini-cal-bars span { flex: 1; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #ff9b9b, #b94a6a); }
+.mini-round { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-2); }
+.mini-round-tokens { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-mini { padding: 3px 9px; border-radius: var(--radius-pill); background: rgba(191, 227, 255, 0.1); color: var(--ice); font-size: 12px; font-weight: 700; }
+.mini-leader { margin: 8px 0 0; }
