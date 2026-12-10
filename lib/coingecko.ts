@@ -195,6 +195,30 @@ export async function getPoolHourlyOhlcv(
   return [...byTs.values()].sort((a, b) => a[0] - b[0]).slice(0, maxCandles);
 }
 
+/**
+ * Find the Solana mint of a listed CoinGecko coin by symbol or name:
+ * /search?query=… (ranked by market cap) then /coins/{id} for its Solana contract address.
+ */
+export async function findListedSolanaMint(query: string): Promise<string | null> {
+  const s = await cg<{ coins: { id: string; symbol: string; name: string; market_cap_rank: number | null }[] }>(
+    `/search?query=${encodeURIComponent(query)}`,
+    3600,
+  );
+  const q = query.toLowerCase();
+  const candidates = s.coins
+    .filter((c) => c.symbol.toLowerCase() === q || c.name.toLowerCase() === q)
+    .slice(0, 3);
+  for (const c of candidates) {
+    const coin = await cg<{ platforms?: Record<string, string>; detail_platforms?: Record<string, { contract_address?: string }> }>(
+      `/coins/${c.id}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`,
+      3600,
+    );
+    const addr = coin.detail_platforms?.solana?.contract_address || coin.platforms?.solana;
+    if (addr) return addr;
+  }
+  return null;
+}
+
 /** Search Solana pools by name/symbol: /onchain/search/pools?query=...&network=solana */
 export async function searchSolanaPools(query: string): Promise<Pool[]> {
   const r = await cg<{ data: JsonApiItem<any>[] }>(

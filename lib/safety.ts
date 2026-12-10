@@ -1,5 +1,5 @@
 import "server-only";
-import { getTokenInfo, getTokenMarket, searchSolanaPools, tokenIdToAddress, type Pool } from "./coingecko";
+import { findListedSolanaMint, getTokenInfo, getTokenMarket, searchSolanaPools, tokenIdToAddress, type Pool } from "./coingecko";
 import { scoreToken, verdictHeadline, type Check, type Verdict } from "./scoring";
 import { MAJORS, SOL_MINT, USDC_MINT, isLikelyMint } from "./constants";
 
@@ -38,8 +38,11 @@ export async function resolveMint(query: string): Promise<string | null> {
   const sym = q.replace(/^\$/, "").toUpperCase();
   if (sym === "SOL") return SOL_MINT;
   if (sym === "USDC") return USDC_MINT;
+  // 1) A coin listed on CoinGecko with this symbol: avoids look-alike scam tokens with the same ticker.
+  const listed = await findListedSolanaMint(q.replace(/^\$/, "")).catch(() => null);
+  if (listed) return listed;
+  // 2) Otherwise the most liquid Solana pool whose name starts with the symbol, e.g. "JUP / SOL".
   const pools = await searchSolanaPools(q);
-  // Prefer the most liquid pool whose name starts with the symbol, e.g. "JUP / SOL".
   const sorted = [...pools].sort((a, b) => (num(b.reserve_in_usd) ?? 0) - (num(a.reserve_in_usd) ?? 0));
   const match = sorted.find((p) => p.name.toUpperCase().startsWith(`${sym} /`)) ?? sorted[0];
   return match ? tokenIdToAddress(match.base_token_id) : null;
@@ -61,7 +64,10 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
   const top10 = num(info.holders?.distribution_percentage?.top_10);
   // CoinGecko categories tell us when a central issuer is expected (stablecoins, liquid staking, bridged assets).
   const cats = ((info as any).categories ?? []).join(" ").toLowerCase();
-  const isMajor = MAJORS.has(mint) || /stablecoin|liquid staking|bridged|wrapped/.test(cats);
+  // A large-cap coin listed on CoinGecko (often bridged, e.g. RENDER via Wormhole) has a known issuer behind
+  // its mint/freeze authority, so those are warnings rather than scam signals.
+  const largeCapListed = Boolean(info.coingecko_coin_id) && (num(t.market_cap_usd) ?? 0) > 100_000_000;
+  const isMajor = MAJORS.has(mint) || largeCapListed || /stablecoin|liquid staking|bridged|wrapped/.test(cats);
 
   const { score, verdict, checks } = scoreToken({
     liquidityUsd: num(t.total_reserve_in_usd),

@@ -31,9 +31,16 @@ export async function replayToken(mint: string): Promise<ReplayReport> {
     developerHoldingPct: n(info.developer_holding_percentage),
   });
 
-  // Keep the payload small for the chart: at most ~400 points.
-  const step = Math.max(1, Math.ceil(result.points.length / 400));
-  const points = result.points.filter((_, i) => i % step === 0 || i === result.points.length - 1);
+  // Zoom the chart on the story: from launch to a while after the crash (at least 2 days).
+  let pts = result.points;
+  if (result.crash && pts.length) {
+    const start = pts[0].t;
+    const end = result.crash.t + Math.max(48 * 3600, 2 * (result.crash.t - start));
+    pts = pts.filter((p) => p.t <= end);
+  }
+  // Keep the payload small: at most ~400 points.
+  const step = Math.max(1, Math.ceil(pts.length / 400));
+  const points = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
 
   return {
     ...result,
