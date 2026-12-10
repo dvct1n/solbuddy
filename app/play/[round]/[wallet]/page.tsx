@@ -51,7 +51,7 @@ export default async function PlayerRoundPage({ params }: { params: Promise<{ ro
               const mark = (g: string) => (truth ? (g === truth ? " ✓" : " ✗") : "");
               return (
                 <tr key={c.mint}>
-                  <td><Link href={`/c/${round}/${c.mint}`}>${c.symbol}</Link></td>
+                  <td><Link href={`/c/${round}/${c.mint}`}>${c.symbol.replace(/^\$/, "")}</Link></td>
                   <td>{r.entry.picks[c.mint] === "C" ? "Crash" : "Survive"}{mark(r.entry.picks[c.mint])}</td>
                   <td>{botPick(c) === "C" ? "Crash" : "Survive"}{mark(botPick(c))}</td>
                   <td>{!o ? "pending" : o.changePct == null ? (o.result === "no-data" ? "no data (void)" : "no trades (void)") : `${o.changePct >= 0 ? "+" : ""}${o.changePct.toFixed(0)}%`}</td>
