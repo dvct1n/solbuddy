@@ -91,7 +91,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 120px; }
   .tabbar {
     display: flex; position: fixed; z-index: 30; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
     border-radius: 26px; padding: 6px; justify-content: space-around;
-    background: rgba(18, 21, 28, 0.88); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--line-2);
+    background: rgba(8, 13, 28, 0.88); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--line-2);
   }
   .tabbar a {
     flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; justify-content: center;
@@ -334,7 +334,7 @@ footer { text-align: center; color: var(--text-3); font-size: 13px; padding: 24p
 .live-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.18); }
 .hero-panel h1 { font-size: clamp(44px, 7.4vw, 84px); line-height: 1.02; letter-spacing: -2.6px; font-weight: 600; margin: 22px 0 0; }
 .hero-panel h1 .sub { display: block; }
-.dim { color: #5d6472; }
+.dim { color: #6f80a6; }
 .hero-foot { align-self: stretch; margin-top: auto; padding-top: 96px; display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; text-align: left; flex-wrap: wrap; }
 .hero-copy { max-width: 420px; }
 .hero-copy p { margin: 0; font-size: 14px; color: var(--text); font-weight: 600; }
@@ -386,3 +386,99 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; }
 .verify { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .verify-out { font-size: 11px; color: var(--muted, #9a9a9a); max-width: 34ch; }
 .verify-out code { word-break: break-all; font-size: 11px; }
+
+/* =====================================================================
+   v4 "Snowy night": a night sky over snow-capped mountains, falling snow,
+   frosted-ice cards. Same layout and components; palette shifted to cold blue.
+   ===================================================================== */
+:root {
+  --bg: #060a16;
+  --surface: rgba(12, 18, 34, 0.82);
+  --surface-2: #151e36;
+  --line: #1b2643;
+  --line-2: #29365a;
+  --text: #f3f6fc;
+  --text-2: #b8c4dd;
+  --text-3: #8695b6;
+  --accent-2: #bfe3ff;
+  --ice: #bfe3ff;
+  --glass: rgba(6, 10, 22, 0.7);
+}
+body { background: linear-gradient(180deg, #050914 0%, #070c1c 40%, #0a1126 100%) fixed; }
+
+/* A faint starfield and a moonlit glow behind every page. */
+.ambient {
+  background:
+    radial-gradient(900px 500px at 78% -8%, rgba(157, 183, 255, 0.10), transparent 65%),
+    radial-gradient(1200px 700px at 20% 110%, rgba(94, 234, 212, 0.05), transparent 60%);
+}
+.ambient span { display: block; position: absolute; inset: 0; background-repeat: repeat; }
+.ambient span:nth-child(1) { background-image: radial-gradient(1px 1px at 20px 30px, rgba(255,255,255,.55), transparent 60%), radial-gradient(1px 1px at 140px 90px, rgba(255,255,255,.35), transparent 60%); background-size: 220px 180px; }
+.ambient span:nth-child(2) { background-image: radial-gradient(1.4px 1.4px at 60px 120px, rgba(220,235,255,.5), transparent 60%); background-size: 340px 260px; animation: twinkle 6s ease-in-out infinite; }
+.ambient span:nth-child(3) { background-image: radial-gradient(1px 1px at 200px 40px, rgba(255,255,255,.4), transparent 60%); background-size: 410px 300px; animation: twinkle 9s ease-in-out infinite 2s; }
+/* Distant snowy ridge along the bottom of every page. */
+.ambient::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 180px; opacity: .55;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 180' preserveAspectRatio='none'%3E%3Cpath d='M0 120 L120 80 L210 105 L330 40 L430 95 L540 55 L640 110 L760 30 L880 100 L990 60 L1100 115 L1220 50 L1330 100 L1440 70 L1440 180 L0 180Z' fill='%23111a33'/%3E%3Cpath d='M0 150 L160 120 L300 145 L460 110 L620 150 L780 118 L940 148 L1100 120 L1260 150 L1440 125 L1440 180 L0 180Z' fill='%230a1124'/%3E%3C/svg%3E") bottom / 100% 100% no-repeat;
+}
+
+/* Frosted ice surfaces */
+.card, .window, .numbers, .feature, .loop li, .check-grid li, .limits > div {
+  background: var(--surface);
+  -webkit-backdrop-filter: blur(14px) saturate(130%); backdrop-filter: blur(14px) saturate(130%);
+  box-shadow: inset 0 1px 0 rgba(191, 227, 255, 0.07), 0 20px 50px -30px rgba(0, 0, 0, 0.8);
+}
+.card:hover, .feature:hover { border-color: #2c3c66; }
+.nav { border-bottom-color: rgba(191, 227, 255, 0.07); }
+.button:not(.secondary) { box-shadow: 0 0 0 0 rgba(191, 227, 255, 0); transition: box-shadow var(--t-med) var(--ease), transform var(--t-fast) var(--ease); }
+.button:not(.secondary):hover { box-shadow: 0 0 28px rgba(191, 227, 255, 0.35); }
+
+/* ---------- Hero: night mountains ---------- */
+.hero-panel {
+  background: #050914; min-height: 660px; border-color: #1a2645;
+  box-shadow: 0 40px 90px -50px rgba(80, 120, 220, 0.45);
+}
+.hero-panel > .night-scene { position: absolute; left: 0; right: 0; bottom: 0; top: 12%; width: 100%; height: 88%; display: block; }
+.hero-panel { background: #040713; }
+.nm-moon-narrow { display: none; }
+@media (max-width: 760px) { .nm-moon-wide { display: none; } .nm-moon-narrow { display: inline; } .hero-panel > .night-scene { top: 0; height: 100%; } }
+.hero-panel::after { /* keeps the text at the bottom readable over the foreground ridge */
+  content: ""; position: absolute; inset: auto 0 0 0; height: 46%; pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgba(4, 7, 16, 0.78));
+}
+.hero-panel > *:not(.night-scene) { position: relative; z-index: 1; }
+.hero-panel h1 { text-shadow: 0 2px 24px rgba(4, 7, 19, 0.95), 0 0 3px rgba(4, 7, 19, 0.7); }
+.hero-panel .dim { color: #c3d0ee; }
+.hero-center { justify-content: flex-start; padding-top: 18px; }
+.live-pill { background: rgba(8, 14, 30, 0.55); border-color: rgba(191, 227, 255, 0.18); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.hero-copy p { text-shadow: 0 1px 12px rgba(0, 0, 0, 0.7); }
+.hero-copy .caption { color: #a9b8d8; }
+
+.night-scene .tw { animation: twinkle 3.6s ease-in-out infinite; }
+.nm-aurora { animation: aurora 18s ease-in-out infinite alternate; transform-origin: center; }
+.nm-mist { animation: mist 40s linear infinite alternate; }
+.nm-mist.slow { animation-duration: 60s; animation-direction: alternate-reverse; }
+@keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@keyframes aurora { from { transform: translateX(-3%) scaleY(0.9); opacity: 0.7; } to { transform: translateX(3%) scaleY(1.15); opacity: 1; } }
+@keyframes mist { from { transform: translateX(-120px); } to { transform: translateX(120px); } }
+
+/* ---------- Snowfall ---------- */
+canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 40; pointer-events: none; }
+.snow-toggle {
+  position: fixed; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 41;
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  font-size: 20px; line-height: 1; color: var(--ice);
+  background: rgba(8, 14, 30, 0.7); border: 1px solid rgba(191, 227, 255, 0.22);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: transform var(--t-fast) var(--ease), opacity var(--t-fast);
+}
+.snow-toggle:hover { transform: rotate(30deg); }
+.snow-toggle[aria-pressed="false"] { opacity: 0.55; }
+@media (max-width: 760px) {
+  .snow-toggle { bottom: calc(92px + env(safe-area-inset-bottom)); right: 14px; }
+  .hero-panel { min-height: 560px; }
+  .hero-panel::after { height: 68%; background: linear-gradient(180deg, transparent, rgba(4, 7, 16, 0.92) 55%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .night-scene .tw, .nm-aurora, .nm-mist, .ambient span { animation: none !important; }
+}

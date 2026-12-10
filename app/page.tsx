@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import NightMountains from "@/components/NightMountains";
 import Link from "next/link";
 import Checker from "@/components/Checker";
 import Icon, { type IconName } from "@/components/Icon";
@@ -90,7 +91,7 @@ export default async function Home() {
     <>
       {/* ---------- Hero ---------- */}
       <section className="hero-panel" aria-labelledby="hero-title">
-        <div className="ring" aria-hidden="true" />
+        <NightMountains />
         <div className="hero-center">
         <a className="live-pill" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
           <span className="dot" aria-hidden="true" /> Live on Solana mainnet · Data by CoinGecko

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import Providers from "@/components/Providers";
 import Nav from "@/components/Nav";
+import Snowfall from "@/components/Snowfall";
 
 export const metadata: Metadata = {
   title: "SolBuddy · your Solana wallet companion",
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
   icons: { icon: "/icon.svg" },
 };
 
-export const viewport = { themeColor: "#0b0d13", width: "device-width", initialScale: 1, viewportFit: "cover" as const };
+export const viewport = { themeColor: "#060a16", width: "device-width", initialScale: 1, viewportFit: "cover" as const };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <div className="ambient" aria-hidden="true"><span /><span /><span /></div>
+        <Snowfall />
         <Providers>
           <Nav />
           <main>{children}</main>
