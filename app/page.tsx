@@ -41,6 +41,7 @@ const CHECKS: { title: string; why: string }[] = [
 function FeatureCard({
   badge,
   icon,
+  tag,
   title,
   body,
   href,
@@ -49,6 +50,7 @@ function FeatureCard({
 }: {
   badge?: "HOT" | "NEW";
   icon: IconName;
+  tag: string;
   title: string;
   body: string;
   href: string;
@@ -58,14 +60,14 @@ function FeatureCard({
   return (
     <article className="feature glass">
       <div className="feature-head">
-        <span className="feature-icon"><Icon name={icon} size={22} /></span>
+        <span className="tag">{tag}</span>
         {badge && <span className={`badge badge-${badge.toLowerCase()}`}>{badge}</span>}
       </div>
       <h3>{title}</h3>
       <p className="muted">{body}</p>
       {children}
-      <Link href={href} className="button secondary feature-cta">
-        {cta} <Icon name="external" size={16} />
+      <Link href={href} className="button outline-strong feature-cta">
+        <Icon name={icon} size={16} /> {cta} →
       </Link>
     </article>
   );
@@ -77,24 +79,36 @@ export default async function Home() {
   return (
     <>
       {/* ---------- Hero ---------- */}
-      <section className="landing-hero">
-        <a className="live-pill glass" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
-          <span className="dot" aria-hidden="true" /> Live on Solana mainnet · Data by CoinGecko <Icon name="external" size={14} />
+      <section className="hero-panel" aria-labelledby="hero-title">
+        <div className="ring" aria-hidden="true" />
+        <a className="live-pill" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+          <span className="dot" aria-hidden="true" /> Live on Solana mainnet · Data by CoinGecko
         </a>
-        <h1>
-          Check before you buy.
-          <span className="grad">Save weekly. Know your wallet.</span>
+        <h1 id="hero-title">
+          SolBuddy
+          <span className="sub"><span className="dim">check before you </span>buy</span>
         </h1>
-        <p className="lede">
-          SolBuddy is a Solana wallet companion for newcomers. It reads live CoinGecko onchain data, explains in plain words
-          whether a token looks safe, lets you buy or save in one tap with Jupiter and Blinks, and sends you a weekly
-          check-up on your wallet.
-        </p>
-        <div className="cta-row">
-          <a href="#check" className="button"><Icon name="shield" size={18} /> Check a token</a>
-          <Link href={`/replay?token=${DEMO_RUG}`} className="button secondary"><Icon name="rewind" size={18} /> Replay a rug</Link>
+        <div className="hero-foot">
+          <div className="hero-copy">
+            <p className="caption">A Solana wallet companion for crypto newcomers</p>
+            <p>Plain-language token safety from live CoinGecko data, one-tap buys and weekly savings via Jupiter and Blinks, and a Monday check-up on your wallet.</p>
+          </div>
+          <div className="hero-actions">
+            <Link href={`/replay?token=${DEMO_RUG}`} className="button secondary">Replay a rug</Link>
+            <a href="#check" className="button">Check a token</a>
+          </div>
         </div>
-        <p className="fineprint"><Icon name="ok" size={16} /> Mainnet. You sign every transaction. Not financial advice.</p>
+      </section>
+
+      <section className="statement">
+        <h2>
+          You paste a token,
+          <br />
+          SolBuddy reads the chain,
+          <br />
+          <span className="dim">and tells you in plain words.</span>
+        </h2>
+        <p className="muted">Mainnet. You sign every transaction. Not financial advice.</p>
       </section>
 
       {/* ---------- Live "window" preview: Rug Replay on LIBRA ---------- */}
@@ -119,9 +133,9 @@ export default async function Home() {
               </p>
               <ReplayChart r={rug} />
               <p className="legend">
-                <span><i style={{ background: "#30d158" }} /> looks OK</span>
-                <span><i style={{ background: "#ffd60a" }} /> be careful</span>
-                <span><i style={{ background: "#ff453a" }} /> high risk</span>
+                <span><i style={{ background: "#34d399" }} /> looks OK</span>
+                <span><i style={{ background: "#fbbf24" }} /> be careful</span>
+                <span><i style={{ background: "#f87171" }} /> high risk</span>
               </p>
             </div>
           </div>
@@ -131,12 +145,12 @@ export default async function Home() {
 
       {/* ---------- Features ---------- */}
       <section className="section">
-        <p className="kicker">What you get</p>
-        <h2 className="section-title">Three things you can try in ten seconds</h2>
+        <h2 className="section-title center">Three things you can try<br /><span className="dim">in ten seconds.</span></h2>
         <div className="features">
           <FeatureCard
             badge="HOT"
             icon="shield"
+            tag="You check"
             title="Pre-swap safety check"
             body="An 11-point check in plain words, a 0–100 score and a verdict. If it looks OK, swap via Jupiter right here or share it as a Blink. High-risk tokens are blocked."
             href={`/?token=${DEMO_SAFE}#check`}
@@ -156,6 +170,7 @@ export default async function Home() {
           <FeatureCard
             badge="HOT"
             icon="rewind"
+            tag="You replay"
             title="Rug Replay"
             body="Paste a token that crashed. We replay its real hourly history and show when our score would have turned red, versus when it collapsed."
             href={`/replay?token=${DEMO_RUG}`}
@@ -171,6 +186,7 @@ export default async function Home() {
           <FeatureCard
             badge="NEW"
             icon="gift"
+            tag="You come back"
             title="Weekly check-up + Wrapped"
             body="Your wallet graded A–F every week: value, 7-day change, what helped, what hurt, risky tokens you avoided. Shareable card, delivered on Telegram on Mondays."
             href="/wallet"
@@ -206,8 +222,7 @@ export default async function Home() {
 
       {/* ---------- The loop ---------- */}
       <section className="section">
-        <p className="kicker">How it works</p>
-        <h2 className="section-title">Check, buy, track, come back</h2>
+        <h2 className="section-title center">Check, buy, track,<br /><span className="dim">come back every week.</span></h2>
         <ol className="loop">
           <li className="glass"><Icon name="shield" size={22} /><b>Check</b><span>Paste a token. Get a score and reasons in plain words.</span></li>
           <li className="glass"><Icon name="swap" size={22} /><b>Buy or save</b><span>Swap via Jupiter or a Blink. Or add it to your weekly piggy bank.</span></li>
@@ -218,8 +233,7 @@ export default async function Home() {
 
       {/* ---------- What we check ---------- */}
       <section className="section">
-        <p className="kicker">Under the hood</p>
-        <h2 className="section-title">What every safety check looks at</h2>
+        <h2 className="section-title center">What every safety check<br /><span className="dim">looks at.</span></h2>
         <ul className="check-grid">
           {CHECKS.map((c) => (
             <li key={c.title} className="glass">
@@ -232,8 +246,7 @@ export default async function Home() {
 
       {/* ---------- Honest limits ---------- */}
       <section className="section">
-        <p className="kicker">Honest limits</p>
-        <h2 className="section-title">What SolBuddy can&apos;t do</h2>
+        <h2 className="section-title center">What SolBuddy<br /><span className="dim">can&apos;t do.</span></h2>
         <div className="limits">
           <div className="glass"><b>It can&apos;t catch every scam</b><p className="muted small">The score is a set of simple, transparent rules on CoinGecko data. A clever scam can pass them.</p></div>
           <div className="glass"><b>Replay uses what has history</b><p className="muted small">Pool age, price change and volume are replayed hour by hour. Liquidity and holders have no hourly history, so they are left out.</p></div>

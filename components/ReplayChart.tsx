@@ -13,7 +13,7 @@ export default function ReplayChart({ r }: { r: Pick<ReplayReport, "points" | "f
   const ly = (p: number) => Math.log(Math.max(p, 1e-12));
   const x = (t: number) => P + ((t - t0) / Math.max(1, t1 - t0)) * (W - 2 * P);
   const y = (p: number) => H - P - ((ly(p) - ly(minP)) / Math.max(1e-9, ly(maxP) - ly(minP))) * (H - 2 * P);
-  const color = { "looks-ok": "#30d158", "be-careful": "#ffd60a", "high-risk": "#ff453a" } as const;
+  const color = { "looks-ok": "#34d399", "be-careful": "#fbbf24", "high-risk": "#f87171" } as const;
   return (
     <svg viewBox={`0 0 ${W} ${H + 24}`} className="replay-chart" role="img" aria-label="Price history coloured by SolBuddy verdict">
       {pts.slice(1).map((p, i) => (
@@ -21,8 +21,8 @@ export default function ReplayChart({ r }: { r: Pick<ReplayReport, "points" | "f
       ))}
       {r.firstRed && (
         <g>
-          <line x1={x(r.firstRed.t)} x2={x(r.firstRed.t)} y1={P / 2} y2={H - P} stroke="#ff453a" strokeDasharray="4 4" />
-          <text x={x(r.firstRed.t) + 4} y={P / 2 + 10} fill="#ff453a" fontSize="12">SolBuddy turns red</text>
+          <line x1={x(r.firstRed.t)} x2={x(r.firstRed.t)} y1={P / 2} y2={H - P} stroke="#f87171" strokeDasharray="4 4" />
+          <text x={x(r.firstRed.t) + 4} y={P / 2 + 10} fill="#f87171" fontSize="12">SolBuddy turns red</text>
         </g>
       )}
       {r.crash && (
