@@ -64,7 +64,7 @@ See [`.env.example`](.env.example). Summary:
 | `CRON_SECRET` | for Telegram | Protects the weekly cron. The hourly Proof-of-Call run needs no secret: [`.github/workflows/calls.yml`](.github/workflows/calls.yml) sends a GitHub OIDC token that the app verifies against this repo's main branch (`CALLS_GITHUB_REPO`, default `dvct1n/solbuddy`). |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | alternative | Set automatically when Upstash is connected through Vercel Storage; used if the `UPSTASH_*` names are absent. |
 | `RECEIPT_CLUSTER` | optional | `devnet` (default, free SOL from a faucet) or `mainnet` for Proof-of-Call receipts. |
-| `RECEIPT_SIGNER_KEY` | for Proof-of-Call receipts | Secret key (base58 or JSON array) of a dedicated wallet with a little SOL. It only signs memo transactions holding batch hashes. Use a fresh wallet, never your main one. |
+| `RECEIPT_SIGNER_KEY` | optional | Secret key (base58 or JSON array) of the receipt wallet. If unset, the app creates its own dedicated receipt wallet on first use and keeps it in Redis; `GET /api/calls?wallet=1` shows its address so you can fund it (devnet SOL is free). It only signs memo transactions. |
 
 API keys are only read on the server. Nothing secret is sent to the browser.
 

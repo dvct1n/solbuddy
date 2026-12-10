@@ -115,6 +115,9 @@ export default async function CallsPage() {
             <p className="muted small">
               Each batch is hashed (sha256) and the hash is written in a Solana memo. &quot;Verify hash&quot; downloads the batch and recomputes
               the hash in your browser; compare it with the memo on Solscan.
+              {rec.receiptWallet && (
+                <> Every receipt is signed by <a href={`https://solscan.io/account/${rec.receiptWallet.address}${rec.receiptWallet.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer"><code>{short(rec.receiptWallet.address)}</code></a> on Solana {rec.receiptWallet.cluster}.</>
+              )}
             </p>
             <div className="table-wrap"><table className="holdings">
               <thead><tr><th>Batch (UTC hour)</th><th>Calls</th><th>sha256</th><th>Receipt</th><th /></tr></thead>

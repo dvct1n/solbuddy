@@ -5,24 +5,41 @@ import { Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana
 import bs58 from "bs58";
 import { Connection } from "@solana/web3.js";
 import { rpc } from "./solana";
+import { hasPersistentStore, hget, hset } from "./store";
 
 /** "devnet" (default, free) or "mainnet". Each receipt records its cluster so Solscan links stay correct. */
 export const receiptCluster = (): "mainnet" | "devnet" => (process.env.RECEIPT_CLUSTER === "mainnet" ? "mainnet" : "devnet");
 
 const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
-function signer(): Keypair | null {
+const SIGNER_KEY = "solbuddy:calls:signer";
+
+/**
+ * The receipt wallet. RECEIPT_SIGNER_KEY wins if set (JSON array or base58). Otherwise the app creates its own
+ * dedicated keypair once and keeps it in the store, so nobody has to export a key from their personal wallet.
+ * This wallet only ever signs memo transactions; fund it with a little SOL (free on devnet).
+ */
+async function signer(): Promise<Keypair | null> {
   const raw = process.env.RECEIPT_SIGNER_KEY?.trim();
-  if (!raw) return null;
-  // Accepts the JSON array format (solana-keygen) or a base58 string (Phantom / Solflare export).
-  const bytes = raw.startsWith("[") ? Uint8Array.from(JSON.parse(raw)) : bs58.decode(raw);
-  return Keypair.fromSecretKey(bytes);
+  if (raw) return Keypair.fromSecretKey(raw.startsWith("[") ? Uint8Array.from(JSON.parse(raw)) : bs58.decode(raw));
+  if (!hasPersistentStore()) return null;
+  const saved = await hget(SIGNER_KEY, "secret");
+  if (saved) return Keypair.fromSecretKey(bs58.decode(saved));
+  const kp = Keypair.generate();
+  await hset(SIGNER_KEY, "secret", bs58.encode(kp.secretKey));
+  // Re-read so two concurrent first runs end up with the same key.
+  const winner = await hget(SIGNER_KEY, "secret");
+  return Keypair.fromSecretKey(bs58.decode(winner!));
 }
 
-export const hasReceiptSigner = () => Boolean(process.env.RECEIPT_SIGNER_KEY?.trim());
+export async function receiptAddress(): Promise<string | null> {
+  return (await signer().catch(() => null))?.publicKey.toBase58() ?? null;
+}
+
+export const hasReceiptSigner = () => Boolean(process.env.RECEIPT_SIGNER_KEY?.trim()) || hasPersistentStore();
 
 export async function writeMemo(text: string): Promise<{ signature: string; signer: string; cluster: "mainnet" | "devnet" } | null> {
-  const kp = signer();
+  const kp = await signer();
   if (!kp) return null;
   const cluster = receiptCluster();
   const conn = cluster === "devnet" ? new Connection("https://api.devnet.solana.com", "confirmed") : rpc();

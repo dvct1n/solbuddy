@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, tokenIdToAddress } from "./coingecko";
 import { hget, hgetall, hset } from "./store";
-import { writeMemo } from "./receipt";
+import { receiptAddress, receiptCluster, writeMemo } from "./receipt";
 import {
   batchId, bucketOf, buildCall, canonicalBatch, dueForGrading, gradeCall, memoText, scoreboard,
   type Batch, type Call, type Outcome, type Scoreboard,
@@ -143,6 +143,8 @@ export type PublicRecord = {
   recent: GradedCall[];
   /** Red calls that crashed: the "called it" list. */
   calledIt: GradedCall[];
+  /** The wallet that signs every receipt memo, so anyone can list its transactions. */
+  receiptWallet: { address: string; cluster: "mainnet" | "devnet" } | null;
   updatedAt: number;
 };
 
@@ -160,6 +162,7 @@ export async function refreshBoard(): Promise<PublicRecord> {
     batches: batches.map((b) => ({ id: b.id, at: b.at, calls: b.calls.length, hash: b.hash, receipt: b.receipt })).reverse(),
     recent: graded.slice(0, 30),
     calledIt: graded.filter((g) => g.verdict === "high-risk" && g.outcome.result === "crashed").slice(0, 12),
+    receiptWallet: await receiptAddress().then((a) => (a ? { address: a, cluster: receiptCluster() } : null)),
     updatedAt: Math.floor(Date.now() / 1000),
   };
   await hset(META, "record", JSON.stringify(rec));
