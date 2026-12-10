@@ -88,8 +88,8 @@ CoinGecko is the data core of every feature. All calls are in [`lib/coingecko.ts
 | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Weekly digest: prices for every token in a wallet in a few batched calls. |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/day?token=…` | Weekly digest: price 7 days ago from daily candles, to compute weekly change and biggest movers. |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?before_timestamp=…` | Rug Replay: full hourly history from the pool's creation, re-scored hour by hour. |
+| `GET /search?query=…` + `GET /coins/{id}` | Resolve a typed symbol (e.g. "RENDER") to the real listed Solana mint, so look-alike scam tokens with the same ticker are not picked. |
 | `GET /onchain/search/pools?network=solana&query=…` | Lets newcomers type a symbol like "JUP" instead of an address. |
-| `GET /onchain/networks/solana/tokens/{address}/top_holders` | Available in the client for deeper holder analysis (Analyst plan). |
 
 The scoring rules live in [`lib/scoring.ts`](lib/scoring.ts) and are unit tested. Every screen, Blink and Telegram message that shows data says "Data provided by CoinGecko" with a link.
 

@@ -1,150 +1,245 @@
-"use client";
-import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import SafetyCard from "@/components/SafetyCard";
-import TxStatus from "@/components/TxStatus";
-import { useActionTx } from "@/components/useActionTx";
-import type { SafetyReport } from "@/lib/safety";
-import { APP_URL, EXAMPLES, blinkUrl } from "@/lib/constants";
-import ShareRow from "@/components/ShareRow";
-import Icon from "@/components/Icon";
+import { Suspense } from "react";
 import Link from "next/link";
-import { logCheck } from "@/components/checkLog";
+import Checker from "@/components/Checker";
+import Icon, { type IconName } from "@/components/Icon";
+import ReplayChart from "@/components/ReplayChart";
+import { checkToken, type SafetyReport } from "@/lib/safety";
+import { replayToken, type ReplayReport } from "@/lib/replay";
+import { usd } from "@/lib/scoring";
 
-function Checker() {
-  const params = useSearchParams();
-  const router = useRouter();
-  const [input, setInput] = useState(params.get("token") ?? "");
-  const [report, setReport] = useState<SafetyReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [amount, setAmount] = useState("0.1");
-  const tx = useActionTx();
+// The landing page shows real, cached CoinGecko data (refreshed every 10 minutes).
+export const revalidate = 600;
 
-  async function check(q: string) {
-    if (!q.trim()) return;
-    setLoading(true);
-    setError(null);
-    setReport(null);
-    router.replace(`/?token=${encodeURIComponent(q.trim())}`);
-    try {
-      const res = await fetch(`/api/safety?token=${encodeURIComponent(q.trim())}`);
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error);
-      setReport(j);
-      logCheck({ mint: j.address, symbol: j.symbol, verdict: j.verdict, score: j.score });
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
+const DEMO_RUG = "Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU"; // LIBRA, crashed Feb 2025
+const DEMO_SAFE = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"; // JUP
+
+async function safe<T>(p: Promise<T>): Promise<T | null> {
+  try {
+    return await p;
+  } catch {
+    return null;
   }
+}
 
-  useEffect(() => {
-    const t = params.get("token");
-    if (t) check(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+const fmtUtc = (t: number) =>
+  new Date(t * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
 
-  const blink = report ? blinkUrl(`/api/actions/swap?mint=${report.address}`) : "";
+const CHECKS: { title: string; why: string }[] = [
+  { title: "Liquidity", why: "Is there enough money in the pools to sell later?" },
+  { title: "Pool age", why: "Most rugs happen in the first days." },
+  { title: "Top 10 holders", why: "Can a few wallets crash the price?" },
+  { title: "Mint authority", why: "Can the creator print more tokens?" },
+  { title: "Freeze authority", why: "Can the creator freeze your tokens?" },
+  { title: "Honeypot", why: "Can you actually sell after you buy?" },
+  { title: "Creator holdings", why: "How much could the dev dump?" },
+  { title: "24h volatility", why: "Is the price swinging wildly?" },
+  { title: "Trading activity", why: "Is anyone really trading it?" },
+  { title: "Launchpad status", why: "Still on a bonding curve?" },
+  { title: "GeckoTerminal score", why: "CoinGecko's own trust signal." },
+];
 
+function FeatureCard({
+  badge,
+  icon,
+  title,
+  body,
+  href,
+  cta,
+  children,
+}: {
+  badge?: "HOT" | "NEW";
+  icon: IconName;
+  title: string;
+  body: string;
+  href: string;
+  cta: string;
+  children?: React.ReactNode;
+}) {
   return (
-    <>
-      <section className="hero">
-        <span className="eyebrow"><Icon name="shield" size={16} /> Your Solana wallet companion</span>
-        <h1>Check a token before you buy it.</h1>
-        <p>
-          Paste a Solana token address or symbol. SolBuddy reads live CoinGecko onchain data and tells you, in plain
-          words, whether it looks safe.
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            check(input);
-          }}
-          className="search glass"
-          role="search"
-        >
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Token address or symbol, e.g. JUP" aria-label="Token address or symbol" />
-          <button disabled={loading}><Icon name="search" size={18} /> {loading ? "Checking…" : "Check"}</button>
-        </form>
-        <p className="examples">
-          <span>Try</span>
-          {EXAMPLES.map((ex) => (
-            <button key={ex.mint} className="chip" onClick={() => { setInput(ex.mint); check(ex.mint); }}>
-              {ex.symbol}
-            </button>
-          ))}
-        </p>
-      </section>
-
-      {error && <p className="error" role="alert">{error}</p>}
-
-      {!report && !loading && (
-        <div className="steps">
-          <Link href="/" className="step glass" style={{ textDecoration: "none", color: "inherit" }}>
-            <b><Icon name="shield" size={18} /> Check</b>
-            <p>Plain-language safety score for any Solana token, from live CoinGecko onchain data.</p>
-          </Link>
-          <Link href="/piggy" className="step glass" style={{ textDecoration: "none", color: "inherit" }}>
-            <b><Icon name="piggy" size={18} /> Save</b>
-            <p>A weekly piggy bank that only buys tokens that pass the check.</p>
-          </Link>
-          <Link href="/wallet" className="step glass" style={{ textDecoration: "none", color: "inherit" }}>
-            <b><Icon name="chart" size={18} /> Understand</b>
-            <p>Your week in one card: health grade, what helped, what hurt. Every Monday on Telegram.</p>
-          </Link>
-        </div>
-      )}
-
-      {report && (
-        <>
-          <SafetyCard r={report} />
-          <section className="card">
-            <h3><Icon name="swap" size={20} /> Buy {report.symbol}</h3>
-            {report.verdict === "high-risk" ? (
-              <p className="error" role="alert">
-                SolBuddy won't build a swap for a high-risk token. If you still want it, you're on your own.
-              </p>
-            ) : (
-              <>
-                <div className="row">
-                  <label style={{ flex: 1 }}>
-                    Amount in SOL
-                    <input type="number" min="0.001" step="0.01" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-                  </label>
-                  <button
-                    style={{ alignSelf: "flex-end" }}
-                    disabled={tx.status.state === "working"}
-                    onClick={() => tx.run(`/api/actions/swap?mint=${report.address}&amount=${amount}`)}
-                  >
-                    {tx.connected ? `Swap for ${report.symbol}` : "Connect wallet to swap"}
-                  </button>
-                </div>
-                <p className="muted small">Best route found by Jupiter, 1% max slippage. You approve the exact transaction in your wallet.</p>
-                <TxStatus status={tx.status} />
-              </>
-            )}
-            <h4 style={{ display: "flex", alignItems: "center", gap: 8 }}><Icon name="share" size={18} /> Ask SolBuddy: share this check</h4>
-            <p className="muted small">
-              Reply to a shill tweet with this link. It shows the safety score, and on X it unfurls as a Blink with a buy
-              button. <a href={blink} target="_blank" rel="noreferrer">Open the Blink</a>
-            </p>
-            <ShareRow
-              url={`${APP_URL}/t/${report.address}`}
-              text={`Asked SolBuddy about $${report.symbol}: ${report.score}/100 (${report.verdict.replace("-", " ")}).`}
-            />
-          </section>
-        </>
-      )}
-    </>
+    <article className="feature glass">
+      <div className="feature-head">
+        <span className="feature-icon"><Icon name={icon} size={22} /></span>
+        {badge && <span className={`badge badge-${badge.toLowerCase()}`}>{badge}</span>}
+      </div>
+      <h3>{title}</h3>
+      <p className="muted">{body}</p>
+      {children}
+      <Link href={href} className="button secondary feature-cta">
+        {cta} <Icon name="external" size={16} />
+      </Link>
+    </article>
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  const [rug, jup] = await Promise.all([safe<ReplayReport>(replayToken(DEMO_RUG)), safe<SafetyReport>(checkToken(DEMO_SAFE))]);
+
   return (
-    <Suspense>
-      <Checker />
-    </Suspense>
+    <>
+      {/* ---------- Hero ---------- */}
+      <section className="landing-hero">
+        <a className="live-pill glass" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">
+          <span className="dot" aria-hidden="true" /> Live on Solana mainnet · Data by CoinGecko <Icon name="external" size={14} />
+        </a>
+        <h1>
+          Check before you buy.
+          <span className="grad">Save weekly. Know your wallet.</span>
+        </h1>
+        <p className="lede">
+          SolBuddy is a Solana wallet companion for newcomers. It reads live CoinGecko onchain data, explains in plain words
+          whether a token looks safe, lets you buy or save in one tap with Jupiter and Blinks, and sends you a weekly
+          check-up on your wallet.
+        </p>
+        <div className="cta-row">
+          <a href="#check" className="button"><Icon name="shield" size={18} /> Check a token</a>
+          <Link href={`/replay?token=${DEMO_RUG}`} className="button secondary"><Icon name="rewind" size={18} /> Replay a rug</Link>
+        </div>
+        <p className="fineprint"><Icon name="ok" size={16} /> Mainnet. You sign every transaction. Not financial advice.</p>
+      </section>
+
+      {/* ---------- Live "window" preview: Rug Replay on LIBRA ---------- */}
+      {rug && (
+        <section className="window glass" aria-label="Live Rug Replay of LIBRA">
+          <div className="window-bar">
+            <span className="lights" aria-hidden="true"><i /><i /><i /></span>
+            <code className="crumb">solbuddy / rug-replay / {rug.symbol}</code>
+          </div>
+          <div className="window-body">
+            <dl className="window-stats">
+              <div><dt>Peak price</dt><dd>{rug.peak ? usd(rug.peak.price) : "n/a"}</dd></div>
+              <div><dt>Turned red</dt><dd className="bad">{rug.firstRed ? fmtUtc(rug.firstRed.t) : "never"}</dd></div>
+              <div><dt>Crash (−70%)</dt><dd>{rug.crash ? fmtUtc(rug.crash.t) : "none"}</dd></div>
+              <div><dt>Warning lead</dt><dd className="ok">{rug.leadHours != null ? `${rug.leadHours} hours` : "n/a"}</dd></div>
+            </dl>
+            <div className="window-chart">
+              <p className="window-title">
+                {rug.leadHours != null && rug.crash
+                  ? `SolBuddy flagged ${rug.symbol} ${rug.leadHours}h before it fell ${rug.crash.dropPct.toFixed(0)}%`
+                  : `${rug.symbol}, replayed hour by hour`}
+              </p>
+              <ReplayChart r={rug} />
+              <p className="legend">
+                <span><i style={{ background: "#30d158" }} /> looks OK</span>
+                <span><i style={{ background: "#ffd60a" }} /> be careful</span>
+                <span><i style={{ background: "#ff453a" }} /> high risk</span>
+              </p>
+            </div>
+          </div>
+          <p className="window-foot">Real hourly price history replayed through today&apos;s rules · Data: CoinGecko onchain OHLCV</p>
+        </section>
+      )}
+
+      {/* ---------- Features ---------- */}
+      <section className="section">
+        <p className="kicker">What you get</p>
+        <h2 className="section-title">Three things you can try in ten seconds</h2>
+        <div className="features">
+          <FeatureCard
+            badge="HOT"
+            icon="shield"
+            title="Pre-swap safety check"
+            body="An 11-point check in plain words, a 0–100 score and a verdict. If it looks OK, swap via Jupiter right here or share it as a Blink. High-risk tokens are blocked."
+            href={`/?token=${DEMO_SAFE}#check`}
+            cta="Check JUP"
+          >
+            {jup && (
+              <div className={`mini-verdict verdict-${jup.verdict}`}>
+                <span className="mini-score">{jup.score}</span>
+                <span>
+                  <b>{jup.symbol}</b> · {jup.verdict.replace("-", " ")}
+                  <br />
+                  <span className="muted small">Liquidity {usd(jup.liquidityUsd)} · 24h vol {usd(jup.volume24hUsd)}</span>
+                </span>
+              </div>
+            )}
+          </FeatureCard>
+          <FeatureCard
+            badge="HOT"
+            icon="rewind"
+            title="Rug Replay"
+            body="Paste a token that crashed. We replay its real hourly history and show when our score would have turned red, versus when it collapsed."
+            href={`/replay?token=${DEMO_RUG}`}
+            cta="Replay LIBRA"
+          >
+            {rug?.leadHours != null && (
+              <div className="mini-verdict verdict-high-risk">
+                <span className="mini-score">{rug.leadHours}h</span>
+                <span><b>{rug.symbol}</b> · warned before the −{rug.crash!.dropPct.toFixed(0)}% crash</span>
+              </div>
+            )}
+          </FeatureCard>
+          <FeatureCard
+            badge="NEW"
+            icon="gift"
+            title="Weekly check-up + Wrapped"
+            body="Your wallet graded A–F every week: value, 7-day change, what helped, what hurt, risky tokens you avoided. Shareable card, delivered on Telegram on Mondays."
+            href="/wallet"
+            cta="See my week"
+          >
+            <div className="mini-grades" aria-hidden="true">
+              {["A", "B", "C", "D", "F"].map((g) => (
+                <span key={g} className={`grade-chip grade-${g}`}>{g}</span>
+              ))}
+            </div>
+          </FeatureCard>
+        </div>
+        <p className="also">
+          Also:
+          <Link href="/piggy" className="chip"><Icon name="piggy" size={16} /> Piggy bank (DCA)</Link>
+          <Link href={`/t/${DEMO_SAFE}`} className="chip"><Icon name="share" size={16} /> Ask SolBuddy links</Link>
+          <Link href="/wallet" className="chip"><Icon name="send" size={16} /> Telegram digest</Link>
+        </p>
+      </section>
+
+      {/* ---------- Numbers strip (facts about the product, no made-up stats) ---------- */}
+      <section className="numbers glass" aria-label="SolBuddy at a glance">
+        <div><b>11</b><span>safety checks per token</span></div>
+        <div><b>8</b><span>CoinGecko endpoints in use</span></div>
+        <div><b>1 tap</b><span>to buy or save via Blink</span></div>
+        <div><b>Mon 8:00</b><span>weekly digest (Vietnam time)</span></div>
+      </section>
+
+      {/* ---------- The checker tool ---------- */}
+      <Suspense>
+        <Checker />
+      </Suspense>
+
+      {/* ---------- The loop ---------- */}
+      <section className="section">
+        <p className="kicker">How it works</p>
+        <h2 className="section-title">Check, buy, track, come back</h2>
+        <ol className="loop">
+          <li className="glass"><Icon name="shield" size={22} /><b>Check</b><span>Paste a token. Get a score and reasons in plain words.</span></li>
+          <li className="glass"><Icon name="swap" size={22} /><b>Buy or save</b><span>Swap via Jupiter or a Blink. Or add it to your weekly piggy bank.</span></li>
+          <li className="glass"><Icon name="chart" size={22} /><b>Track</b><span>See your wallet&apos;s health grade and what moved it this week.</span></li>
+          <li className="glass"><Icon name="send" size={22} /><b>Come back</b><span>Monday digest on Telegram with a one-tap Blink for your next saving.</span></li>
+        </ol>
+      </section>
+
+      {/* ---------- What we check ---------- */}
+      <section className="section">
+        <p className="kicker">Under the hood</p>
+        <h2 className="section-title">What every safety check looks at</h2>
+        <ul className="check-grid">
+          {CHECKS.map((c) => (
+            <li key={c.title} className="glass">
+              <Icon name="ok" size={18} />
+              <span><b>{c.title}</b><br /><span className="muted small">{c.why}</span></span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* ---------- Honest limits ---------- */}
+      <section className="section">
+        <p className="kicker">Honest limits</p>
+        <h2 className="section-title">What SolBuddy can&apos;t do</h2>
+        <div className="limits">
+          <div className="glass"><b>It can&apos;t catch every scam</b><p className="muted small">The score is a set of simple, transparent rules on CoinGecko data. A clever scam can pass them.</p></div>
+          <div className="glass"><b>Replay uses what has history</b><p className="muted small">Pool age, price change and volume are replayed hour by hour. Liquidity and holders have no hourly history, so they are left out.</p></div>
+          <div className="glass"><b>Weekly change is hold-based</b><p className="muted small">It assumes you held the same amounts all week. It is not a trade-by-trade PnL.</p></div>
+        </div>
+      </section>
+    </>
   );
 }

@@ -9,11 +9,11 @@ const WalletMultiButton = dynamic(
   { ssr: false },
 );
 
-const LINKS: { href: string; label: string; short: string; icon: IconName }[] = [
+const LINKS: { href: string; label: string; short: string; icon: IconName; badge?: "HOT" | "NEW" }[] = [
   { href: "/", label: "Check a token", short: "Check", icon: "shield" },
-  { href: "/wallet", label: "My week", short: "My week", icon: "chart" },
+  { href: "/wallet", label: "My week", short: "My week", icon: "chart", badge: "NEW" },
   { href: "/piggy", label: "Piggy bank", short: "Piggy", icon: "piggy" },
-  { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind" },
+  { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind", badge: "HOT" },
 ];
 
 export default function Nav() {
@@ -28,6 +28,7 @@ export default function Nav() {
           {LINKS.map((l) => (
             <Link key={l.href} href={l.href} className={`navlink${path === l.href ? " active" : ""}`} aria-current={path === l.href ? "page" : undefined}>
               <Icon name={l.icon} size={18} /> {l.label}
+              {l.badge && <span className={`badge badge-${l.badge.toLowerCase()}`}>{l.badge}</span>}
             </Link>
           ))}
         </nav>
