@@ -14,6 +14,8 @@ const SEEN = "solbuddy:calls:seen"; // mint -> batch id, so a token is only call
 /** Per hourly run: the newest pools, up to this many new tokens. Keeps API use small and the run fast. */
 const MAX_CALLS_PER_RUN = 40;
 const MAX_GRADES_PER_RUN = 120;
+const LAUNCHPAD_SAMPLE = 10;
+const LAUNCHPAD_DEXES = new Set(["pump-fun", "raydium-launchlab", "meteora-dbc", "moonshot", "boop-fun", "believe", "bonk-fun", "letsbonk-fun"]);
 
 const num = (v: unknown): number | null => {
   if (v == null || v === "") return null;
@@ -48,7 +50,7 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   const id = batchId(now);
   if (await hget(BATCHES, id)) return null; // one batch per hour
 
-  const pages = await Promise.all([1, 2, 3].map((p) => getNewSolanaPools(p).catch(() => null)));
+  const pages = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null)));
   const seenNow = new Set<string>();
   const candidates: { pool: any; token: any; mint: string }[] = [];
   for (const page of pages) {
@@ -60,11 +62,22 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
       candidates.push({ pool, token: page.tokens.get(pool.base_token_id) ?? null, mint });
     }
   }
+  // Most brand-new pools are launchpad bonding curves that all score ~0. To learn something, each run takes mostly
+  // tradable pools (a real DEX pool with at least $5K liquidity), plus a smaller sample of launchpad tokens.
+  const isLaunchpad = (dex: string) => LAUNCHPAD_DEXES.has(dex);
+  const tradable = candidates.filter((c) => !isLaunchpad(c.pool.dex) && (num(c.pool.reserve_in_usd) ?? 0) >= 5_000);
+  const launchpad = candidates.filter((c) => isLaunchpad(c.pool.dex));
   const fresh: typeof candidates = [];
-  for (const c of candidates) {
-    if (fresh.length >= MAX_CALLS_PER_RUN) break;
-    if (!(await hget(SEEN, c.mint))) fresh.push(c);
-  }
+  const take = async (list: typeof candidates, max: number) => {
+    for (const c of list) {
+      if (fresh.length >= MAX_CALLS_PER_RUN || max <= 0) break;
+      if (fresh.includes(c) || (await hget(SEEN, c.mint))) continue;
+      fresh.push(c);
+      max--;
+    }
+  };
+  await take(tradable, MAX_CALLS_PER_RUN - LAUNCHPAD_SAMPLE);
+  await take(launchpad, MAX_CALLS_PER_RUN - fresh.length);
 
   const calls = (
     await mapLimit(fresh, 8, async ({ pool, token, mint }): Promise<Call | null> => {
