@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = await getCall(batch, mint).catch(() => null);
   if (!c) return { title: "SolBuddy call" };
   const title = c.outcome
-    ? `SolBuddy called $${c.call.symbol} ${c.call.verdict.replace("-", " ")} · ${OUTCOME_HOURS}h later: ${c.outcome.changePct == null ? "no trades" : `${c.outcome.changePct.toFixed(0)}%`}`
+    ? `SolBuddy called $${c.call.symbol} ${c.call.verdict.replace("-", " ")} · ${OUTCOME_HOURS}h later: ${c.outcome.changePct == null ? (c.outcome.result === "no-data" ? "no data" : "no trades") : `${c.outcome.changePct.toFixed(0)}%`}`
     : `SolBuddy called $${c.call.symbol} ${c.call.verdict.replace("-", " ")} (score ${c.call.score})`;
   return { title, description: "A call committed on Solana before the outcome was known. Data provided by CoinGecko.", openGraph: { title }, twitter: { card: "summary_large_image", title } };
 }
@@ -33,7 +33,7 @@ export default async function CallPage({ params }: Props) {
   const receipt = b.receipt ? `https://solscan.io/tx/${b.receipt.signature}${b.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}` : null;
   const url = `${APP_URL}/c/${batch}/${mint}`;
   const text = outcome
-    ? `SolBuddy called $${call.symbol} ${call.verdict.replace("-", " ")} at ${fmt(call.at)}, receipt on Solana. ${OUTCOME_HOURS}h later: ${outcome.changePct == null ? "no trades" : `${outcome.changePct.toFixed(0)}%`}.`
+    ? `SolBuddy called $${call.symbol} ${call.verdict.replace("-", " ")} at ${fmt(call.at)}${b.receipt ? ", receipt on Solana" : ""}. ${OUTCOME_HOURS}h later: ${outcome.changePct == null ? (outcome.result === "no-data" ? "no data" : "no trades") : `${outcome.changePct.toFixed(0)}%`}.`
     : `SolBuddy just called $${call.symbol} ${call.verdict.replace("-", " ")} (score ${call.score}/100), committed on Solana. Check back in ${OUTCOME_HOURS}h.`;
   return (
     <>
@@ -46,14 +46,14 @@ export default async function CallPage({ params }: Props) {
         <div className="stats big">
           <div><span>Score at call</span><b>{call.score}/100</b></div>
           <div><span>Price at call</span><b>${call.priceUsd.toPrecision(3)}</b></div>
-          <div><span>{OUTCOME_HOURS}h later</span><b className={(outcome?.changePct ?? 0) < 0 ? "down" : "up"}>{outcome ? (outcome.changePct == null ? "no trades" : `${outcome.changePct >= 0 ? "+" : ""}${outcome.changePct.toFixed(0)}%`) : "pending"}</b></div>
-          <div><span>Result</span><b>{outcome ? (outcome.result === "crashed" ? "Crashed" : outcome.result === "survived" ? "Survived" : "No trades") : `at ${fmt(call.at + OUTCOME_HOURS * 3600)}`}</b></div>
+          <div><span>{OUTCOME_HOURS}h later</span><b className={(outcome?.changePct ?? 0) < 0 ? "down" : "up"}>{outcome ? (outcome.changePct == null ? (outcome.result === "no-data" ? "no data" : "no trades") : `${outcome.changePct >= 0 ? "+" : ""}${outcome.changePct.toFixed(0)}%`) : "pending"}</b></div>
+          <div><span>Result</span><b>{outcome ? (outcome.result === "crashed" ? "Crashed" : outcome.result === "survived" ? "Survived" : outcome.result === "no-data" ? "No data" : "No trades") : `at ${fmt(call.at + OUTCOME_HOURS * 3600)}`}</b></div>
         </div>
         {call.reasons.length > 0 && <p><b>Why:</b> {call.reasons.join(", ")}.</p>}
         <p className="small">
           Batch <a href={`/api/calls?batch=${batch}`}>{batch}:00 UTC</a> · sha256 <code>{b.hash.slice(0, 12)}…</code>{" "}
           {receipt ? <a href={receipt} target="_blank" rel="noreferrer">receipt on Solana{b.receipt?.cluster === "devnet" ? " (devnet)" : ""} ↗</a> : "(not committed)"}{" "}
-          <VerifyBatch id={batch} hash={b.hash} />
+          <VerifyBatch id={batch} receipt={b.receipt} />
         </p>
         <ShareRow url={url} text={text} />
         <p><Link href={`/?token=${mint}`} className="button secondary">Check {call.symbol} now</Link> <Link href="/calls" className="button secondary">Full track record</Link></p>

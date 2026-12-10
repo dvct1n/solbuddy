@@ -15,7 +15,7 @@ export default async function Image({ params }: { params: Promise<{ batch: strin
   const v = c?.call.verdict ?? "be-careful";
   const color = COLORS[v];
   const o = c?.outcome;
-  const after = o ? (o.changePct == null ? "no trades" : `${o.changePct >= 0 ? "+" : ""}${o.changePct.toFixed(0)}%`) : "pending";
+  const after = o ? (o.changePct == null ? (o.result === "no-data" ? "no data" : "no trades") : `${o.changePct >= 0 ? "+" : ""}${o.changePct.toFixed(0)}%`) : "pending";
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#0b0d13", color: "#e8ecf7", padding: 64, fontFamily: "sans-serif" }}>

@@ -26,6 +26,26 @@ export async function hset(key: string, field: string, value: string) {
   mem.get(key)!.set(field, value);
 }
 
+/** Set a field only if it does not exist yet. Returns true if this call wrote it (atomic in Redis). */
+export async function hsetnx(key: string, field: string, value: string): Promise<boolean> {
+  if (hasPersistentStore()) return Number(await redis(["HSETNX", key, field, value])) === 1;
+  if (!mem.has(key)) mem.set(key, new Map());
+  const m = mem.get(key)!;
+  if (m.has(field)) return false;
+  m.set(field, value);
+  return true;
+}
+
+/** Take a lock that expires by itself. Returns true if this caller got it (atomic SET NX EX in Redis). */
+const memLocks = new Map<string, number>();
+export async function tryLock(key: string, ttlSeconds: number): Promise<boolean> {
+  if (hasPersistentStore()) return (await redis(["SET", key, "1", "NX", "EX", ttlSeconds])) === "OK";
+  const now = Date.now();
+  if ((memLocks.get(key) ?? 0) > now) return false;
+  memLocks.set(key, now + ttlSeconds * 1000);
+  return true;
+}
+
 export async function hdel(key: string, field: string) {
   if (hasPersistentStore()) return redis(["HDEL", key, field]);
   mem.get(key)?.delete(field);

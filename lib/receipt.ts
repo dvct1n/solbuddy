@@ -1,11 +1,11 @@
 import "server-only";
-// Writes a short memo on Solana mainnet, signed by a dedicated low-balance wallet (RECEIPT_SIGNER_KEY).
+// Writes a short memo on Solana (devnet by default), signed by a dedicated receipt wallet.
 // The memo carries the sha256 of a batch of calls, so the calls can't be edited after the outcome is known.
 import { Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
 import { Connection } from "@solana/web3.js";
 import { rpc } from "./solana";
-import { hasPersistentStore, hget, hset } from "./store";
+import { hasPersistentStore, hget, hsetnx } from "./store";
 
 /** "devnet" (default, free) or "mainnet". Each receipt records its cluster so Solscan links stay correct. */
 export const receiptCluster = (): "mainnet" | "devnet" => (process.env.RECEIPT_CLUSTER === "mainnet" ? "mainnet" : "devnet");
@@ -25,9 +25,8 @@ async function signer(): Promise<Keypair | null> {
   if (!hasPersistentStore()) return null;
   const saved = await hget(SIGNER_KEY, "secret");
   if (saved) return Keypair.fromSecretKey(bs58.decode(saved));
-  const kp = Keypair.generate();
-  await hset(SIGNER_KEY, "secret", bs58.encode(kp.secretKey));
-  // Re-read so two concurrent first runs end up with the same key.
+  // HSETNX: only the first writer's key is kept; every caller then reads that one key.
+  await hsetnx(SIGNER_KEY, "secret", bs58.encode(Keypair.generate().secretKey));
   const winner = await hget(SIGNER_KEY, "secret");
   return Keypair.fromSecretKey(bs58.decode(winner!));
 }

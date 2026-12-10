@@ -178,8 +178,11 @@ export async function getPoolOhlcv(
   timeframe: "hour" | "day",
   limit: number,
   revalidateSeconds = 900,
+  /** Unix seconds: only candles before this time (so a window in the past can be fetched at any later time). */
+  beforeTimestamp?: number,
 ): Promise<Candle[]> {
   const qs = new URLSearchParams({ aggregate: "1", limit: String(Math.max(1, Math.min(1000, Math.floor(limit)))), currency: "usd", token: safeAddress(tokenAddress) });
+  if (beforeTimestamp != null) qs.set("before_timestamp", String(Math.floor(beforeTimestamp)));
   const r = await cg<{ data: { attributes: { ohlcv_list: Candle[] } } }>(
     `/onchain/networks/solana/pools/${safeAddress(poolAddress)}/ohlcv/${timeframe}?${qs}`,
     revalidateSeconds,

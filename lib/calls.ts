@@ -1,16 +1,20 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, tokenIdToAddress } from "./coingecko";
-import { hget, hgetall, hset } from "./store";
+import { hget, hgetall, hset, hsetnx, tryLock } from "./store";
 import { receiptAddress, receiptCluster, writeMemo } from "./receipt";
 import {
-  batchId, bucketOf, buildCall, canonicalBatch, dueForGrading, gradeCall, memoText, scoreboard,
+  CANONICAL_VERSION, OUTCOME_HOURS, batchId, bucketOf, buildCall, canonicalBatch, dueForGrading, gradeCall, isCommitted,
+  memoText, needsReceipt, scoreboard,
   type Batch, type Call, type Outcome, type Scoreboard,
 } from "./calls-core";
 
 const BATCHES = "solbuddy:calls:batches";
 const OUTCOMES = "solbuddy:calls:outcomes";
 const SEEN = "solbuddy:calls:seen"; // mint -> batch id, so a token is only called once
+const ATTEMPTS = "solbuddy:calls:attempts"; // "batch:mint" -> failed grading attempts
+/** After this many failed candle fetches a call is recorded as "no-data" and left out of every rate. */
+const MAX_GRADE_ATTEMPTS = 6;
 /** Per hourly run: the newest pools, up to this many new tokens. Keeps API use small and the run fast. */
 const MAX_CALLS_PER_RUN = 40;
 const MAX_GRADES_PER_RUN = 120;
@@ -49,6 +53,8 @@ export async function loadOutcomes(): Promise<Map<string, Outcome>> {
 export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Batch | null> {
   const id = batchId(now);
   if (await hget(BATCHES, id)) return null; // one batch per hour
+  // Overlapping runs (scheduled + manual) must not both build and commit a batch for the same hour.
+  if (!(await tryLock(`solbuddy:calls:lock:${id}`, 3600))) return null;
 
   const pages = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null)));
   const seenNow = new Set<string>();
@@ -81,7 +87,12 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
 
   const calls = (
     await mapLimit(fresh, 8, async ({ pool, token, mint }): Promise<Call | null> => {
-      const info = await getTokenInfo(mint).catch(() => null);
+      // The score needs the security data (authorities, honeypot, holders). If CoinGecko can't give it, try once
+      // more, then skip the token rather than commit a score SolBuddy would never show.
+      const info = await getTokenInfo(mint)
+        .catch(() => new Promise((r) => setTimeout(r, 1500)).then(() => getTokenInfo(mint)))
+        .catch(() => null);
+      if (!info) return null;
       return buildCall(
         {
           mint,
@@ -109,31 +120,57 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   ).filter((c): c is Call => c != null);
   if (!calls.length) return null;
 
-  const hash = createHash("sha256").update(canonicalBatch(id, calls)).digest("hex");
-  const batch: Batch = { id, at: now, calls, hash, receipt: null };
-  // Store first, then commit on-chain; the memo is the public proof of the stored hash.
-  await hset(BATCHES, id, JSON.stringify(batch));
+  const hash = createHash("sha256").update(canonicalBatch(id, calls, CANONICAL_VERSION)).digest("hex");
+  const batch: Batch = { id, v: CANONICAL_VERSION, at: now, calls, hash, receipt: null };
+  // Store first (only if no batch exists for this hour), then commit on-chain; the memo is the public proof.
+  if (!(await hsetnx(BATCHES, id, JSON.stringify(batch)))) return null;
   for (const c of calls) await hset(SEEN, c.mint, id);
+  await commit(batch);
+  return batch;
+}
+
+async function commit(batch: Batch): Promise<boolean> {
   try {
     batch.receipt = await writeMemo(memoText(batch));
-    if (batch.receipt) await hset(BATCHES, id, JSON.stringify(batch));
+    if (batch.receipt) await hset(BATCHES, batch.id, JSON.stringify(batch));
+    return Boolean(batch.receipt);
   } catch (e) {
-    console.error("receipt failed", e);
+    console.error("receipt failed", batch.id, e instanceof Error ? e.message : e);
+    return false;
   }
-  return batch;
+}
+
+/**
+ * Retry the memo for recent batches whose receipt did not land (RPC down, wallet empty). Only within a short
+ * window after the call; after that the batch stays uncommitted and is left out of the record for good.
+ */
+export async function retryReceipts(now = Math.floor(Date.now() / 1000)): Promise<number> {
+  let n = 0;
+  for (const b of needsReceipt(await loadBatches(), now)) if (await commit(b)) n++;
+  return n;
 }
 
 /** Grade every call whose 24 hours are up, from the pool's hourly candles at call time + 24h. */
 export async function gradeDue(now = Math.floor(Date.now() / 1000)): Promise<number> {
-  const [batches, outcomes] = await Promise.all([loadBatches(), loadOutcomes()]);
-  const due = dueForGrading(batches, outcomes, now).slice(0, MAX_GRADES_PER_RUN);
-  const graded = await mapLimit(due, 8, async ({ batch, call }) => {
+  const [batches, outcomes, attemptsRaw] = await Promise.all([loadBatches(), loadOutcomes(), hgetall(ATTEMPTS)]);
+  const attempts = new Map(Object.entries(attemptsRaw).map(([k, v]) => [k, Number(v) || 0]));
+  const due = dueForGrading(batches, outcomes, now, attempts).slice(0, MAX_GRADES_PER_RUN);
+  const graded = await mapLimit(due, 8, async ({ batch, call, attempts: tried }) => {
+    const key = `${batch}:${call.mint}`;
     try {
-      const candles = await getPoolOhlcv(call.pool, call.mint, "hour", 60, 0);
+      // Candles up to call + 24h (+1h so the closing candle is included), whenever this job runs.
+      const end = call.at + OUTCOME_HOURS * 3600 + 3600;
+      const candles = await getPoolOhlcv(call.pool, call.mint, "hour", OUTCOME_HOURS + 4, 0, end);
       const o = gradeCall(call, candles, batch, now);
-      await hset(OUTCOMES, `${batch}:${call.mint}`, JSON.stringify(o));
+      await hset(OUTCOMES, key, JSON.stringify(o));
       return 1;
     } catch {
+      if (tried + 1 >= MAX_GRADE_ATTEMPTS) {
+        const o: Outcome = { mint: call.mint, batch, checkedAt: now, priceAfterUsd: null, changePct: null, worstPct: null, result: "no-data" };
+        await hset(OUTCOMES, key, JSON.stringify(o));
+      } else {
+        await hset(ATTEMPTS, key, String(tried + 1));
+      }
       return 0; // try again next run
     }
   });
@@ -176,9 +213,9 @@ export type PublicRecord = {
 export async function refreshBoard(): Promise<PublicRecord> {
   const [batches, outcomes] = await Promise.all([loadBatches(), loadOutcomes()]);
   const graded: GradedCall[] = [];
-  for (const b of batches) for (const c of b.calls) {
+  for (const b of batches.filter(isCommitted)) for (const c of b.calls) {
     const o = outcomes.get(`${b.id}:${c.mint}`);
-    if (o) graded.push({ ...c, batch: b.id, outcome: o });
+    if (o && o.result !== "no-data") graded.push({ ...c, batch: b.id, outcome: o });
   }
   graded.sort((a, b) => b.at - a.at);
   const rec: PublicRecord = {

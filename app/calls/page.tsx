@@ -38,8 +38,8 @@ export default async function CallsPage() {
         <h1>Our track record. With receipts.</h1>
         <p>
           Every hour SolBuddy scores the newest Solana tokens on CoinGecko, then writes a fingerprint of those calls on Solana
-          before anyone knows how they end. {OUTCOME_HOURS} hours later we check the price. Nothing can be edited after the fact,
-          not even by us.
+          before anyone knows how they end. {OUTCOME_HOURS} hours later we check the price. Only committed batches count, and
+          you can check every one against Solana yourself.
         </p>
       </section>
 
@@ -123,7 +123,7 @@ export default async function CallsPage() {
                     <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
                     <td>{c.score}</td>
                     <td className={(c.outcome.changePct ?? 0) < 0 ? "down" : "up"}>{signed(c.outcome.changePct)}</td>
-                    <td>{c.outcome.result === "crashed" ? "Crashed" : c.outcome.result === "survived" ? "Survived" : "No trades"}</td>
+                    <td>{c.outcome.result === "crashed" ? "Crashed" : c.outcome.result === "survived" ? "Survived" : c.outcome.result === "no-data" ? "No data" : "No trades"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -148,7 +148,7 @@ export default async function CallsPage() {
                     <td>{x.calls}</td>
                     <td><code>{short(x.hash)}</code></td>
                     <td>{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}${x.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">{short(x.receipt.signature)}{x.receipt.cluster === "devnet" ? " (devnet)" : ""} <Icon name="external" size={12} /></a> : "not committed"}</td>
-                    <td><VerifyBatch id={x.id} hash={x.hash} /></td>
+                    <td><VerifyBatch id={x.id} receipt={x.receipt} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -159,9 +159,10 @@ export default async function CallsPage() {
       <section className="card">
         <h2>How it works</h2>
         <ol className="small">
-          <li>Every hour: up to 40 new tokens from the newest Solana pools in CoinGecko&apos;s <code>new_pools</code> feed (up to 200 pools). Mostly tradable DEX pools with $5K+ liquidity, plus up to 10 launchpad (bonding-curve) tokens; from 18:00 UTC on 10 Dec 2026, before that the 40 newest pools. Each is scored with the same rules as the token check, using CoinGecko token info (mint/freeze authority, honeypot, holders, developer share).</li>
-          <li>The batch is stored and its sha256 is written on Solana in a memo, signed by SolBuddy&apos;s receipt wallet.</li>
-          <li>{OUTCOME_HOURS} hours later: the price at exactly call time + {OUTCOME_HOURS}h is read from the pool&apos;s hourly CoinGecko candles. A drop of 70% or more counts as crashed.</li>
+          <li>Every hour: up to 40 new tokens from the newest Solana pools in CoinGecko&apos;s <code>new_pools</code> feed (up to 200 pools). Tradable DEX pools with $5K+ liquidity fill up to 30 slots; launchpad (bonding-curve) tokens fill the rest. From 18:00 UTC on 10 Dec 2026; before that, the 40 newest pools. Each is scored with the same rules as the token check, using CoinGecko token info (mint/freeze authority, honeypot, holders, developer share). A token whose info CoinGecko can&apos;t return is skipped, not scored.</li>
+          <li>The batch is stored and its sha256 is written on Solana in a memo, signed by SolBuddy&apos;s receipt wallet. If the memo fails it is retried for up to 2 hours; a batch that never makes it on-chain stays listed as &quot;not committed&quot; and is left out of every number on this page.</li>
+          <li>{OUTCOME_HOURS} hours later: the price at exactly call time + {OUTCOME_HOURS}h is read from the pool&apos;s hourly CoinGecko candles for that window, so a late grading run gives the same answer. A drop of 70% or more counts as crashed. If CoinGecko can&apos;t return candles after 6 tries, the call is marked &quot;no data&quot; and left out.</li>
+          <li>&quot;Verify on Solana&quot; rebuilds the batch text in your browser, hashes it, and compares it with the memo read straight from a Solana RPC node. Format (v2): <code>solbuddy-calls-v2</code>, the batch id, then one line per call <code>mint|pool|at|priceUsd|score|verdict</code>, sorted by mint in byte order, joined with newlines.</li>
         </ol>
         <Attribution />
       </section>

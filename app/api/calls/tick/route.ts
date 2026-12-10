@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { gradeDue, makeCalls, refreshBoard } from "@/lib/calls";
+import { gradeDue, makeCalls, refreshBoard, retryReceipts } from "@/lib/calls";
 import { hasPersistentStore } from "@/lib/store";
 import { hasReceiptSigner } from "@/lib/receipt";
 import { isTrustedGithubRun } from "@/lib/ghoidc";
@@ -20,10 +20,12 @@ export async function GET(req: NextRequest) {
   // Without a real store the track record would silently vanish, so refuse instead.
   if (!hasPersistentStore()) return NextResponse.json({ error: "UPSTASH_REDIS_REST_URL/TOKEN not set" }, { status: 503 });
   const graded = await gradeDue();
+  const recommitted = await retryReceipts();
   const batch = await makeCalls();
   await refreshBoard();
   return NextResponse.json({
     graded,
+    recommitted,
     batch: batch ? { id: batch.id, calls: batch.calls.length, hash: batch.hash, receipt: batch.receipt } : null,
     receipts: hasReceiptSigner(),
   });

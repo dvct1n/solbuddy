@@ -45,6 +45,8 @@ export type Call = {
 
 export type Batch = {
   id: string; // hour of the batch, e.g. "2026-12-10T17"
+  /** Canonical text format. Missing = 1 (first batches); new batches use 2. */
+  v?: 1 | 2;
   at: number;
   calls: Call[];
   /** sha256 (hex) of canonicalBatch(calls). Committed on Solana in a memo. */
@@ -61,8 +63,11 @@ export type Outcome = {
   changePct: number | null;
   /** Worst hourly low in the 24h after the call, as % change from the call price. */
   worstPct: number | null;
-  /** crashed: ≤ −70% after 24h. survived: anything better. no-trades: nobody traded after the call. */
-  result: "crashed" | "survived" | "no-trades";
+  /**
+   * crashed: ≤ −70% after 24h. survived: anything better. no-trades: nobody traded in the 24h after the call.
+   * no-data: CoinGecko kept failing to return candles for this pool, so the call is left out of every rate.
+   */
+  result: "crashed" | "survived" | "no-trades" | "no-data";
 };
 
 export type Ohlcv = [number, number, number, number, number, number];
@@ -99,12 +104,26 @@ export function buildCall(input: CallInput, at: number): Call | null {
   };
 }
 
-/** Deterministic text of a batch: the exact bytes that are hashed and committed. Anyone can recompute it. */
-export function canonicalBatch(id: string, calls: Call[]): string {
-  const rows = [...calls]
-    .sort((a, b) => a.mint.localeCompare(b.mint))
-    .map((c) => [c.mint, c.pool, c.at, c.priceUsd, c.score, c.verdict].join("|"));
-  return [`solbuddy-calls-v1`, id, ...rows].join("\n");
+export const CANONICAL_VERSION = 2 as const;
+
+/**
+ * Deterministic text of a batch: the exact bytes that are hashed and committed. Anyone can recompute it.
+ * v2 (current): first line "solbuddy-calls-v2", then the batch id, then one row per call,
+ * "mint|pool|at|priceUsd|score|verdict", rows sorted by mint in plain code-point (byte) order, joined with "\n",
+ * no trailing newline. Numbers use JavaScript's default number-to-string. v1 (the first batches) sorted rows with
+ * localeCompare; it is kept only so those batches still verify.
+ */
+export function canonicalBatch(id: string, calls: Call[], v: 1 | 2 = CANONICAL_VERSION): string {
+  const cmp = v === 1
+    ? (a: Call, b: Call) => a.mint.localeCompare(b.mint)
+    : (a: Call, b: Call) => (a.mint < b.mint ? -1 : a.mint > b.mint ? 1 : 0);
+  const rows = [...calls].sort(cmp).map((c) => [c.mint, c.pool, c.at, c.priceUsd, c.score, c.verdict].join("|"));
+  return [`solbuddy-calls-v${v}`, id, ...rows].join("\n");
+}
+
+/** The sha256 a memo commits to, as written in memoText. */
+export function memoHash(memo: string): string | null {
+  return memo.match(/sha256=([0-9a-f]{64})/)?.[1] ?? null;
 }
 
 export function batchId(at: number): string {
@@ -127,7 +146,8 @@ export function gradeCall(call: Call, candles: Ohlcv[], batch: string, now: numb
     return { mint: call.mint, batch, checkedAt: now, priceAfterUsd: null, changePct: null, worstPct: null, result: "no-trades" };
   }
   const priceAfterUsd = win[win.length - 1][4];
-  const worst = Math.min(...win.map((c) => c[3]).filter((x) => x > 0));
+  // Worst low only from candles that opened at or after the call; the candle the call fell in may hold earlier lows.
+  const worst = Math.min(...win.filter((c) => c[0] >= call.at).map((c) => c[3]).filter((x) => x > 0));
   const pct = (p: number) => ((p - call.priceUsd) / call.priceUsd) * 100;
   return {
     mint: call.mint,
@@ -172,10 +192,17 @@ export type Scoreboard = {
   lastAt: number | null;
 };
 
-/** Crash rates per verdict and per score bucket. Only calls whose 24h outcome is known are counted. */
-export function scoreboard(batches: Batch[], outcomes: Map<string, Outcome>): Scoreboard {
+/** A batch counts in the record only once its hash is on Solana. */
+export const isCommitted = (b: Pick<Batch, "receipt">) => Boolean(b.receipt?.signature);
+
+/**
+ * Crash rates per verdict and per score bucket. Only calls whose 24h outcome is known are counted, and only from
+ * batches committed on Solana (a batch whose memo never landed was not provably made before the outcome).
+ */
+export function scoreboard(allBatches: Batch[], outcomes: Map<string, Outcome>): Scoreboard {
+  const batches = allBatches.filter(isCommitted);
   const all = batches.flatMap((b) => b.calls.map((c) => ({ c, o: outcomes.get(`${b.id}:${c.mint}`) ?? null })));
-  const done = all.filter((x) => x.o) as { c: Call; o: Outcome }[];
+  const done = all.filter((x) => x.o && x.o.result !== "no-data") as { c: Call; o: Outcome }[];
   const by = (pred: (c: Call) => boolean) => tally(done.filter((x) => pred(x.c)).map((x) => x.o));
   const byBucket: Record<string, Tally> = {};
   for (const b of BUCKETS) byBucket[b.id] = by((c) => bucketOf(c.score) === b.id);
@@ -183,7 +210,7 @@ export function scoreboard(batches: Batch[], outcomes: Map<string, Outcome>): Sc
   return {
     calls: all.length,
     batches: batches.length,
-    pending: all.length - done.length,
+    pending: all.filter((x) => !x.o).length,
     overall: tally(done.map((x) => x.o)),
     byVerdict: {
       "high-risk": by((c) => c.verdict === "high-risk"),
@@ -196,12 +223,32 @@ export function scoreboard(batches: Batch[], outcomes: Map<string, Outcome>): Sc
   };
 }
 
-/** Calls old enough to grade (24h passed) that have no outcome yet. */
-export function dueForGrading(batches: Batch[], outcomes: Map<string, Outcome>, now: number): { batch: string; call: Call }[] {
-  const out: { batch: string; call: Call }[] = [];
+/**
+ * Committed calls old enough to grade (24h passed) that have no outcome yet. Calls that failed fewer times come
+ * first, so a few pools CoinGecko can't serve never block the rest of the queue.
+ */
+export function dueForGrading(
+  batches: Batch[],
+  outcomes: Map<string, Outcome>,
+  now: number,
+  attempts: Map<string, number> = new Map(),
+): { batch: string; call: Call; attempts: number }[] {
+  const out: { batch: string; call: Call; attempts: number }[] = [];
   for (const b of batches) {
+    if (!isCommitted(b)) continue;
     if (now - b.at < (OUTCOME_HOURS + 1) * 3600) continue; // +1h so the last candle has closed and been indexed
-    for (const c of b.calls) if (!outcomes.has(`${b.id}:${c.mint}`)) out.push({ batch: b.id, call: c });
+    for (const c of b.calls) {
+      const k = `${b.id}:${c.mint}`;
+      if (!outcomes.has(k)) out.push({ batch: b.id, call: c, attempts: attempts.get(k) ?? 0 });
+    }
   }
-  return out;
+  return out.sort((a, b) => a.attempts - b.attempts || a.call.at - b.call.at);
+}
+
+/** How long a batch whose memo failed may still be committed. Kept short so the receipt still predates the outcome. */
+export const RECEIPT_RETRY_HOURS = 2;
+
+/** Batches whose memo did not land yet and that may still be committed (within RECEIPT_RETRY_HOURS of the call). */
+export function needsReceipt(batches: Batch[], now: number): Batch[] {
+  return batches.filter((b) => !isCommitted(b) && now - b.at < RECEIPT_RETRY_HOURS * 3600);
 }

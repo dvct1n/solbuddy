@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
     const b = await getBatch(id);
     if (!b) return NextResponse.json({ error: "not found" }, { status: 404 });
     if (req.nextUrl.searchParams.get("format") === "text") {
-      return new Response(canonicalBatch(b.id, b.calls), { headers: { "content-type": "text/plain; charset=utf-8" } });
+      return new Response(canonicalBatch(b.id, b.calls, b.v ?? 1), { headers: { "content-type": "text/plain; charset=utf-8" } });
     }
     return NextResponse.json(b);
   }
