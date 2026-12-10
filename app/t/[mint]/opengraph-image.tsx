@@ -39,12 +39,12 @@ export default async function Image({ params }: { params: Promise<{ mint: string
         <div style={{ display: "flex", alignItems: "center", marginTop: 40 }}>
           {logo ? <img src={logo} width={120} height={120} style={{ borderRadius: 60, marginRight: 32 }} /> : null}
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ fontSize: 80, fontWeight: 800 }}>{r ? r.symbol : "Unknown token"}</div>
-            <div style={{ fontSize: 28, color: "#8e9ab8" }}>{r ? r.name : mint.slice(0, 12) + "…"}</div>
+            <div style={{ display: "flex", fontSize: 80, fontWeight: 800 }}>{r ? r.symbol : "Unknown token"}</div>
+            <div style={{ display: "flex", fontSize: 28, color: "#8e9ab8" }}>{r ? r.name : mint.slice(0, 12) + "…"}</div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginLeft: "auto", border: `6px solid ${c}`, borderRadius: 32, padding: "16px 40px" }}>
-            <div style={{ fontSize: 120, fontWeight: 900, color: c }}>{r ? r.score : "?"}</div>
-            <div style={{ fontSize: 30, fontWeight: 700, color: c }}>{r ? LABEL[r.verdict] : ""}</div>
+            <div style={{ display: "flex", fontSize: 120, fontWeight: 900, color: c }}>{r ? r.score : "?"}</div>
+            <div style={{ display: "flex", fontSize: 30, fontWeight: 700, color: c }}>{r ? LABEL[r.verdict] : ""}</div>
           </div>
         </div>
         <div style={{ display: "flex", fontSize: 34, marginTop: 40, lineHeight: 1.3 }}>{r ? r.headline : ""}</div>

@@ -26,13 +26,14 @@ export default async function WrappedShare({ params, searchParams }: Props) {
   return (
     <>
       <section className="hero">
+        <span className="eyebrow">Weekly Wrapped</span>
         <h1>My SolBuddy week</h1>
         <p>A weekly health check for a Solana wallet, made with live CoinGecko data.</p>
       </section>
       <img className="wrapped" src={cardUrl(wallet, avoided)} alt="Wallet health card" />
       <p>
         <Link className="button" href={`/wallet?address=${wallet}`}>See the full report</Link>{" "}
-        <Link className="button" href="/">Check a token</Link>
+        <Link className="button secondary" href="/">Check a token</Link>
       </p>
     </>
   );

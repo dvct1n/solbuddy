@@ -2,31 +2,45 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
+import Icon, { type IconName } from "./Icon";
 
 const WalletMultiButton = dynamic(
   async () => (await import("@solana/wallet-adapter-react-ui")).WalletMultiButton,
   { ssr: false },
 );
 
+const LINKS: { href: string; label: string; short: string; icon: IconName }[] = [
+  { href: "/", label: "Check a token", short: "Check", icon: "shield" },
+  { href: "/wallet", label: "My week", short: "My week", icon: "chart" },
+  { href: "/piggy", label: "Piggy bank", short: "Piggy", icon: "piggy" },
+  { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind" },
+];
+
 export default function Nav() {
   const path = usePathname();
-  const link = (href: string, label: string) => (
-    <Link href={href} className={path === href ? "active" : ""}>
-      {label}
-    </Link>
-  );
   return (
-    <header className="nav">
-      <Link href="/" className="brand">
-        <img src="/icon.svg" alt="" width={28} height={28} /> SolBuddy
-      </Link>
-      <nav>
-        {link("/", "Check a token")}
-        {link("/wallet", "My week")}
-        {link("/piggy", "Piggy bank")}
-        {link("/replay", "Rug Replay")}
+    <>
+      <header className="nav">
+        <Link href="/" className="brand" aria-label="SolBuddy home">
+          <img src="/icon.svg" alt="" width={28} height={28} /> SolBuddy
+        </Link>
+        <nav aria-label="Main">
+          {LINKS.map((l) => (
+            <Link key={l.href} href={l.href} className={`navlink${path === l.href ? " active" : ""}`} aria-current={path === l.href ? "page" : undefined}>
+              <Icon name={l.icon} size={18} /> {l.label}
+            </Link>
+          ))}
+        </nav>
+        <WalletMultiButton />
+      </header>
+      <nav className="tabbar" aria-label="Main">
+        {LINKS.map((l) => (
+          <Link key={l.href} href={l.href} className={path === l.href ? "active" : ""} aria-current={path === l.href ? "page" : undefined}>
+            <Icon name={l.icon} size={22} />
+            {l.short}
+          </Link>
+        ))}
       </nav>
-      <WalletMultiButton />
-    </header>
+    </>
   );
 }

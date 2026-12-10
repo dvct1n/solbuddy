@@ -9,10 +9,13 @@ export const metadata: Metadata = {
   icons: { icon: "/icon.svg" },
 };
 
+export const viewport = { themeColor: "#05060b", width: "device-width", initialScale: 1, viewportFit: "cover" as const };
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
+        <div className="ambient" aria-hidden="true"><span /><span /><span /></div>
         <Providers>
           <Nav />
           <main>{children}</main>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import Attribution from "@/components/Attribution";
 import TxStatus from "@/components/TxStatus";
 import { useActionTx } from "@/components/useActionTx";
+import Icon from "@/components/Icon";
 import { blinkUrl } from "@/lib/constants";
 import type { SafetyReport } from "@/lib/safety";
 
@@ -55,7 +56,8 @@ export default function Piggy() {
     return (
       <>
         <section className="hero">
-          <h1>🐷 Save a little every week.</h1>
+          <span className="eyebrow"><Icon name="piggy" size={16} /> Piggy bank</span>
+          <h1>Save a little every week.</h1>
           <p>Pick a goal and a token that passes the safety check. Each week, save a fixed dollar amount in one tap. Buying the same amount regularly (DCA) means you don't have to guess the best moment.</p>
         </section>
         <form className="card form" onSubmit={create}>
@@ -64,7 +66,7 @@ export default function Piggy() {
           <label>Each week (USDC)<input type="number" min="1" value={form.weeklyUsd} onChange={(e) => setForm({ ...form, weeklyUsd: e.target.value })} /></label>
           <label>Goal (USD)<input type="number" min="1" value={form.targetUsd} onChange={(e) => setForm({ ...form, targetUsd: e.target.value })} /></label>
           <button disabled={busy}>{busy ? "Checking token…" : "Create piggy bank"}</button>
-          {err && <p className="error">{err}</p>}
+          {err && <p className="error" role="alert">{err}</p>}
         </form>
       </>
     );
@@ -75,7 +77,8 @@ export default function Piggy() {
   return (
     <>
       <section className="hero">
-        <h1>🐷 {goal.name}</h1>
+        <span className="eyebrow"><Icon name="piggy" size={16} /> Piggy bank</span>
+        <h1>{goal.name}</h1>
         <p>Saving ${goal.weeklyUsd} of {goal.symbol} every week toward ${goal.targetUsd} (about {weeks} weeks).</p>
       </section>
       <section className="card">
@@ -96,7 +99,7 @@ export default function Piggy() {
           {BOT && <> For a Monday reminder with a one-tap Blink, message <a href={`https://t.me/${BOT}`}>@{BOT}</a>: <code>/piggy {goal.symbol} {goal.weeklyUsd} {goal.targetUsd} {goal.name}</code></>}
         </p>
         <p className="muted small">Blink for this week's slice: <a href={blinkUrl(actionPath)} target="_blank" rel="noreferrer">open</a></p>
-        <button className="secondary" onClick={() => { localStorage.removeItem(KEY); setGoal(null); setCheck(null); }}>Delete goal</button>
+        <button className="secondary" style={{ marginTop: 16 }} onClick={() => { localStorage.removeItem(KEY); setGoal(null); setCheck(null); }}><Icon name="trash" size={18} /> Delete goal</button>
         <Attribution at={check?.fetchedAt} />
       </section>
     </>

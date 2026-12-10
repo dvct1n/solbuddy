@@ -1,9 +1,10 @@
 "use client";
 import type { SafetyReport } from "@/lib/safety";
 import Attribution from "./Attribution";
+import Icon from "./Icon";
 
 const VERDICT_LABEL = { "looks-ok": "Looks OK", "be-careful": "Be careful", "high-risk": "High risk" } as const;
-const STATUS_ICON = { ok: "✅", warn: "⚠️", bad: "❌", unknown: "❔" } as const;
+const STATUS_LABEL = { ok: "Passed", warn: "Warning", bad: "Failed", unknown: "No data" } as const;
 
 function fmtUsd(n: number | null) {
   if (n == null) return "n/a";
@@ -25,7 +26,7 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
           </h2>
           <code className="muted small">{r.address}</code>
         </div>
-        <div className="score">
+        <div className="score" style={{ ["--score" as any]: r.score }} role="img" aria-label={`Safety score ${r.score} out of 100, ${VERDICT_LABEL[r.verdict]}`}>
           <div className="score-num">{r.score}</div>
           <div className="score-label">{VERDICT_LABEL[r.verdict]}</div>
         </div>
@@ -44,7 +45,7 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
       <ul className="checks">
         {r.checks.map((c) => (
           <li key={c.id} className={`check ${c.status}`}>
-            <span className="icon">{STATUS_ICON[c.status]}</span>
+            <span className="icon"><Icon name={c.status} size={20} label={STATUS_LABEL[c.status]} /></span>
             <div>
               <b>{c.title}</b> {c.value && <span className="muted">· {c.value}</span>}
               <p>{c.explain}</p>

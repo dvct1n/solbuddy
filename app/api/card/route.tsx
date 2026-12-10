@@ -17,19 +17,19 @@ export async function GET(req: NextRequest) {
   const ch = d.change7dPct;
   const stat = (label: string, value: string, color = "#e8ecf7") => (
     <div style={{ display: "flex", flexDirection: "column", background: "#131a2e", borderRadius: 24, padding: "20px 28px", marginRight: 20, flex: 1 }}>
-      <div style={{ fontSize: 24, color: "#8e9ab8" }}>{label}</div>
-      <div style={{ fontSize: 48, fontWeight: 800, color }}>{value}</div>
+      <div style={{ display: "flex", fontSize: 24, color: "#8e9ab8" }}>{label}</div>
+      <div style={{ display: "flex", fontSize: 48, fontWeight: 800, color }}>{value}</div>
     </div>
   );
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "linear-gradient(135deg,#0b1020,#1a1240)", color: "#e8ecf7", padding: 56, fontFamily: "sans-serif" }}>
-        <div style={{ display: "flex", fontSize: 30, color: "#8e9ab8" }}>My SolBuddy week · {wallet.slice(0, 4)}…{wallet.slice(-4)}</div>
+        <div style={{ display: "flex", fontSize: 30, color: "#8e9ab8" }}>{`My SolBuddy week · ${wallet.slice(0, 4)}…${wallet.slice(-4)}`}</div>
         <div style={{ display: "flex", alignItems: "center", marginTop: 24 }}>
           <div style={{ display: "flex", width: 200, height: 200, borderRadius: 100, border: `10px solid ${GRADE_COLOR[g]}`, alignItems: "center", justifyContent: "center", fontSize: 130, fontWeight: 900, color: GRADE_COLOR[g] }}>{g}</div>
           <div style={{ display: "flex", flexDirection: "column", marginLeft: 40 }}>
-            <div style={{ fontSize: 56, fontWeight: 800 }}>Wallet health {d.health.score}/100</div>
-            <div style={{ fontSize: 30, color: "#8e9ab8", marginTop: 8 }}>{d.health.reasons[0]?.text ?? ""}</div>
+            <div style={{ display: "flex", fontSize: 56, fontWeight: 800 }}>{`Wallet health ${d.health.score}/100`}</div>
+            <div style={{ display: "flex", fontSize: 30, color: "#8e9ab8", marginTop: 8 }}>{d.health.reasons[0]?.text ?? ""}</div>
           </div>
         </div>
         <div style={{ display: "flex", marginTop: 40 }}>

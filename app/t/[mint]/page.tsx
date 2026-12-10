@@ -38,7 +38,8 @@ export default async function TokenSharePage({ params }: Props) {
   return (
     <>
       <section className="hero">
-        <h1>Ask SolBuddy: is {r.symbol} safe?</h1>
+        <span className="eyebrow">Ask SolBuddy</span>
+        <h1>Is {r.symbol} safe to buy?</h1>
         <p>Someone shared this token with you. Here is what live CoinGecko data says before you buy.</p>
       </section>
       <SafetyCard r={r} />
@@ -46,10 +47,10 @@ export default async function TokenSharePage({ params }: Props) {
         {r.verdict !== "high-risk" ? (
           <p>
             <Link className="button" href={`/?token=${mint}`}>Buy {r.symbol} in SolBuddy</Link>{" "}
-            <a className="button" href={blinkUrl(`/api/actions/swap?mint=${mint}`)} target="_blank" rel="noreferrer">Open as Blink</a>
+            <a className="button secondary" href={blinkUrl(`/api/actions/swap?mint=${mint}`)} target="_blank" rel="noreferrer">Open as Blink</a>
           </p>
         ) : (
-          <p className="error">SolBuddy blocks buying high-risk tokens.</p>
+          <p className="error" role="alert">SolBuddy blocks buying high-risk tokens.</p>
         )}
         <ShareRow url={`${APP_URL}/t/${mint}`} text={tweet} />
         <p className="muted small">

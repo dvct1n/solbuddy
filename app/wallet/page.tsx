@@ -5,6 +5,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import Attribution from "@/components/Attribution";
 import type { Digest } from "@/lib/digest";
 import ShareRow from "@/components/ShareRow";
+import Icon from "@/components/Icon";
 import { avoidedThisWeek, type CheckLogEntry } from "@/components/checkLog";
 import { APP_URL } from "@/lib/constants";
 
@@ -60,14 +61,15 @@ function WalletDigest() {
   return (
     <>
       <section className="hero">
+        <span className="eyebrow"><Icon name="chart" size={16} /> My week</span>
         <h1>How did my wallet do this week?</h1>
         <p>A plain-language summary of any Solana wallet: value, weekly change, what helped, what hurt, and which tokens look risky. Read-only, no signature needed.</p>
-        <form className="search" onSubmit={(e) => { e.preventDefault(); load(address); }}>
-          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Solana wallet address" />
+        <form className="search glass" role="search" onSubmit={(e) => { e.preventDefault(); load(address); }}>
+          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Solana wallet address" aria-label="Solana wallet address" />
           <button disabled={loading || !address}>{loading ? "Reading…" : "Show my week"}</button>
         </form>
       </section>
-      {err && <p className="error">{err}</p>}
+      {err && <p className="error" role="alert">{err}</p>}
       {d && (
         <section className="card">
           <div className="stats big">
@@ -88,12 +90,12 @@ function WalletDigest() {
           <ul className="summary">{d.summary.map((s, i) => <li key={i}>{s}</li>)}</ul>
           {d.piggy && (
             <div className="piggy-bar">
-              <span>🐷 {d.piggy.goal.name}</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="piggy" size={18} /> {d.piggy.goal.name}</span>
               <div className="bar"><div style={{ width: `${d.piggy.progressPct}%` }} /></div>
               <span>{fmt(d.piggy.savedUsd)} / {fmt(d.piggy.goal.targetUsd)}</span>
             </div>
           )}
-          <table className="holdings">
+          <div className="table-wrap"><table className="holdings">
             <thead><tr><th>Token</th><th>Amount</th><th>Value</th><th>7d</th><th>Safety</th></tr></thead>
             <tbody>
               {d.lines.map((l) => (
@@ -106,15 +108,21 @@ function WalletDigest() {
                   </td>
                   <td>
                     <a href={`/?token=${l.mint}`}>
-                      {l.risk?.verdict === "high-risk" ? "🔴 risky" : l.risk?.verdict === "be-careful" ? "🟡 careful" : l.risk ? "🟢 ok" : "check"}
+                      {l.risk ? (
+                        <span className={`pill verdict-${l.risk.verdict}`}>
+                          {l.risk.verdict === "high-risk" ? "Risky" : l.risk.verdict === "be-careful" ? "Careful" : "OK"}
+                        </span>
+                      ) : (
+                        "Check"
+                      )}
                     </a>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <p className="muted small">7-day change assumes you held the same amounts all week (from daily CoinGecko pool prices).</p>
-          <h3>🎁 Your weekly Wrapped</h3>
+          <h3><Icon name="gift" size={20} /> Your weekly Wrapped</h3>
           <p className="muted small">
             {avoided.length
               ? `You checked and skipped ${avoided.length} high-risk token(s) this week: ${avoided.map((a) => a.symbol).join(", ")}. Nice save.`
@@ -127,7 +135,7 @@ function WalletDigest() {
           />
           {BOT && (
             <a className="button" href={`https://t.me/${BOT}?start=${d.wallet}`} target="_blank" rel="noreferrer">
-              📬 Send me this every Monday on Telegram
+              <Icon name="send" size={18} /> Send me this every Monday on Telegram
             </a>
           )}
           <Attribution at={d.generatedAt} />
