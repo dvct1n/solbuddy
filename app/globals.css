@@ -377,3 +377,7 @@ footer { border-top: 1px solid var(--line); margin-top: 40px; }
 .rug-odds { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--bad) 12%, transparent); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); font-size: 15px; }
 .rug-odds a { margin-left: 4px; }
 .stats .small { display: block; margin-top: 2px; }
+.call-list { list-style: none; padding: 0; margin: 8px 0 16px; display: grid; gap: 8px; }
+.call-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-md); background: rgba(255, 255, 255, 0.04); }
+.call-list li b { flex: 1; }
+.window-stats dd a { color: inherit; }

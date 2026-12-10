@@ -80,11 +80,31 @@ export default async function CallsPage() {
                 <tbody>
                   {rec.calledIt.map((c) => (
                     <tr key={c.batch + c.mint}>
-                      <td><Link href={`/?token=${c.mint}`}>{c.symbol}</Link></td>
+                      <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></td>
                       <td>{fmt(c.at)}</td>
                       <td>{c.score}</td>
                       <td className="down">{signed(c.outcome.changePct)}</td>
                       <td className="small">{c.reasons.slice(0, 3).join(", ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </section>
+          )}
+
+          {rec.latestBatch?.length > 0 && (
+            <section className="card">
+              <h2>Latest calls, waiting for {OUTCOME_HOURS}h</h2>
+              <div className="table-wrap"><table className="holdings">
+                <thead><tr><th>Token</th><th>Call</th><th>Score</th><th>Liquidity</th><th>Graded at</th></tr></thead>
+                <tbody>
+                  {rec.latestBatch.map((c) => (
+                    <tr key={c.batch + c.mint}>
+                      <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></td>
+                      <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
+                      <td>{c.score}</td>
+                      <td>{c.liquidityUsd != null ? `$${Math.round(c.liquidityUsd).toLocaleString()}` : "n/a"}</td>
+                      <td>{fmt(c.at + OUTCOME_HOURS * 3600)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -99,7 +119,7 @@ export default async function CallsPage() {
               <tbody>
                 {rec.recent.map((c) => (
                   <tr key={c.batch + c.mint}>
-                    <td><Link href={`/?token=${c.mint}`}>{c.symbol}</Link></td>
+                    <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></td>
                     <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
                     <td>{c.score}</td>
                     <td className={(c.outcome.changePct ?? 0) < 0 ? "down" : "up"}>{signed(c.outcome.changePct)}</td>

@@ -147,6 +147,15 @@ export async function getBatch(id: string): Promise<Batch | null> {
   return v ? (JSON.parse(v) as Batch) : null;
 }
 
+/** One call with its outcome (if graded) and its batch receipt. */
+export async function getCall(batch: string, mint: string): Promise<{ call: Call; batch: Batch; outcome: Outcome | null } | null> {
+  const b = await getBatch(batch);
+  const call = b?.calls.find((c) => c.mint === mint);
+  if (!b || !call) return null;
+  const o = await hget(OUTCOMES, `${batch}:${mint}`);
+  return { call, batch: b, outcome: o ? (JSON.parse(o) as Outcome) : null };
+}
+
 export type GradedCall = Call & { batch: string; outcome: Outcome };
 
 export type PublicRecord = {
@@ -154,6 +163,8 @@ export type PublicRecord = {
   batches: { id: string; at: number; calls: number; hash: string; receipt: Batch["receipt"] }[];
   /** Latest graded calls, newest first. */
   recent: GradedCall[];
+  /** Calls from the newest batch, still waiting for their 24 hours. */
+  latestBatch: (Call & { batch: string })[];
   /** Red calls that crashed: the "called it" list. */
   calledIt: GradedCall[];
   /** The wallet that signs every receipt memo, so anyone can list its transactions. */
@@ -174,6 +185,10 @@ export async function refreshBoard(): Promise<PublicRecord> {
     board: scoreboard(batches, outcomes),
     batches: batches.map((b) => ({ id: b.id, at: b.at, calls: b.calls.length, hash: b.hash, receipt: b.receipt })).reverse(),
     recent: graded.slice(0, 30),
+    latestBatch: (batches[batches.length - 1]?.calls ?? [])
+      .map((c) => ({ ...c, batch: batches[batches.length - 1].id }))
+      .sort((a, b) => (b.liquidityUsd ?? 0) - (a.liquidityUsd ?? 0))
+      .slice(0, 12),
     calledIt: graded.filter((g) => g.verdict === "high-risk" && g.outcome.result === "crashed").slice(0, 12),
     receiptWallet: await receiptAddress().then((a) => (a ? { address: a, cluster: receiptCluster() } : null)),
     updatedAt: Math.floor(Date.now() / 1000),

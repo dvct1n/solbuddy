@@ -6,9 +6,10 @@ import ReplayChart from "@/components/ReplayChart";
 import { checkToken, type SafetyReport } from "@/lib/safety";
 import { replayToken, type ReplayReport } from "@/lib/replay";
 import { usd } from "@/lib/scoring";
+import { getPublicRecord, type PublicRecord } from "@/lib/calls";
 
-// The landing page shows real, cached CoinGecko data (refreshed every 10 minutes).
-export const revalidate = 600;
+// The landing page shows real, cached CoinGecko data and the live Proof-of-Call record (refreshed every 5 minutes).
+export const revalidate = 300;
 
 const DEMO_RUG = "Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU"; // LIBRA, crashed Feb 2025
 const DEMO_SAFE = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"; // JUP
@@ -74,7 +75,16 @@ function FeatureCard({
 }
 
 export default async function Home() {
-  const [rug, jup] = await Promise.all([safe<ReplayReport>(replayToken(DEMO_RUG)), safe<SafetyReport>(checkToken(DEMO_SAFE))]);
+  const [rug, jup, rec] = await Promise.all([
+    safe<ReplayReport>(replayToken(DEMO_RUG)),
+    safe<SafetyReport>(checkToken(DEMO_SAFE)),
+    safe<PublicRecord | null>(getPublicRecord()),
+  ]);
+  const board = rec?.board;
+  const red = board?.byVerdict["high-risk"];
+  const lastReceipt = rec?.batches.find((b) => b.receipt);
+  const solscan = (sig: string, cluster?: string) => `https://solscan.io/tx/${sig}${cluster === "devnet" ? "?cluster=devnet" : ""}`;
+  const latest = rec ? [...rec.recent.slice(0, 3)] : [];
 
   return (
     <>
@@ -93,10 +103,10 @@ export default async function Home() {
         <div className="hero-foot">
           <div className="hero-copy">
             <p className="caption">A Solana wallet companion for crypto newcomers</p>
-            <p>Plain-language token safety from live CoinGecko data, one-tap buys and weekly savings via Jupiter and Blinks, and a Monday check-up on your wallet.</p>
+            <p>Plain-language token safety from live CoinGecko data, with a public track record: every hour we call the newest Solana tokens, commit the calls on Solana, and grade ourselves 24 hours later.</p>
           </div>
           <div className="hero-actions">
-            <Link href={`/replay?token=${DEMO_RUG}`} className="button secondary">Replay a rug</Link>
+            <Link href="/calls" className="button secondary">See our track record</Link>
             <a href="#check" className="button">Check a token</a>
           </div>
         </div>
@@ -113,35 +123,52 @@ export default async function Home() {
         <p className="muted">Mainnet. You sign every transaction. Not financial advice.</p>
       </section>
 
-      {/* ---------- Live "window" preview: Rug Replay on LIBRA ---------- */}
-      {rug && (
-        <section className="window glass" aria-label="Live Rug Replay of LIBRA">
+      {/* ---------- Live "window": Proof-of-Call track record ---------- */}
+      {board && board.calls > 0 && (
+        <section className="window glass" aria-label="Live Proof-of-Call track record">
           <div className="window-bar">
             <span className="lights" aria-hidden="true"><i /><i /><i /></span>
-            <code className="crumb">solbuddy / rug-replay / {rug.symbol}</code>
+            <code className="crumb">solbuddy / track-record / live</code>
           </div>
           <div className="window-body">
             <dl className="window-stats">
-              <div><dt>Peak price</dt><dd>{rug.peak ? usd(rug.peak.price) : "n/a"}</dd></div>
-              <div><dt>Red since</dt><dd className="bad">{(rug.redBeforeCrash ?? rug.firstRed) ? fmtUtc((rug.redBeforeCrash ?? rug.firstRed)!.t) : "never"}</dd></div>
-              <div><dt>Crash (−70%)</dt><dd>{rug.crash ? fmtUtc(rug.crash.t) : "none"}</dd></div>
-              <div><dt>Warning lead</dt><dd className="ok">{rug.leadHours != null ? `${rug.leadHours} hours` : "n/a"}</dd></div>
+              <div><dt>Tokens called</dt><dd>{board.calls.toLocaleString()}</dd></div>
+              <div><dt>Graded after 24h</dt><dd>{board.overall.graded.toLocaleString()}</dd></div>
+              <div><dt>Called red → crashed</dt><dd className="bad">{red && red.graded ? `${Math.round((red.crashRate ?? 0) * 100)}% (${red.crashed}/${red.graded})` : "grading…"}</dd></div>
+              <div><dt>Latest receipt</dt><dd className="ok">{lastReceipt?.receipt ? <a href={solscan(lastReceipt.receipt.signature, lastReceipt.receipt.cluster)} target="_blank" rel="noreferrer">{lastReceipt.id.slice(11)}:00 UTC ↗</a> : "n/a"}</dd></div>
             </dl>
             <div className="window-chart">
-              <p className="window-title">
-                {rug.leadHours != null && rug.crash
-                  ? `SolBuddy flagged ${rug.symbol} ${rug.leadHours}h before it fell ${rug.crash.dropPct.toFixed(0)}%`
-                  : `${rug.symbol}, replayed hour by hour`}
-              </p>
-              <ReplayChart r={rug} />
-              <p className="legend">
-                <span><i style={{ background: "#34d399" }} /> looks OK</span>
-                <span><i style={{ background: "#fbbf24" }} /> be careful</span>
-                <span><i style={{ background: "#f87171" }} /> high risk</span>
-              </p>
+              <p className="window-title">Every call is committed on Solana before anyone knows how it ends.</p>
+              {latest.length ? (
+                <ul className="call-list">
+                  {latest.map((c) => (
+                    <li key={c.batch + c.mint}>
+                      <span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")} · {c.score}</span>
+                      <b><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></b>
+                      <span className={(c.outcome.changePct ?? 0) < 0 ? "down" : "up"}>
+                        {c.outcome.changePct == null ? "no trades" : `${c.outcome.changePct >= 0 ? "+" : ""}${c.outcome.changePct.toFixed(0)}% in 24h`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <>
+                  <p className="muted small">Latest calls, waiting for their 24 hours:</p>
+                  <ul className="call-list">
+                    {(rec?.latestBatch ?? []).slice(0, 3).map((c) => (
+                      <li key={c.batch + c.mint}>
+                        <span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")} · {c.score}</span>
+                        <b><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></b>
+                        <span className="muted small">grades {fmtUtc(c.at + 24 * 3600)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <Link href="/calls" className="button outline-strong">Open the full track record →</Link>
             </div>
           </div>
-          <p className="window-foot">Real hourly price history replayed through today&apos;s rules · Data: CoinGecko onchain OHLCV</p>
+          <p className="window-foot">Calls from CoinGecko <code>new_pools</code> · graded with CoinGecko hourly OHLCV · sha256 of each batch in a Solana memo</p>
         </section>
       )}
 
@@ -170,23 +197,22 @@ export default async function Home() {
             )}
           </FeatureCard>
           <FeatureCard
-            badge="HOT"
-            icon="rewind"
-            tag="You replay"
-            title="Rug Replay"
-            body="Paste a token that crashed. We replay its real hourly history and show when our score would have turned red, versus when it collapsed."
-            href={`/replay?token=${DEMO_RUG}`}
-            cta="Replay LIBRA"
+            badge="NEW"
+            icon="ok"
+            tag="You verify"
+            title="A score with receipts"
+            body="Every hour SolBuddy calls the newest Solana tokens and writes the calls on Solana. 24 hours later it grades itself in public. New tokens show real odds: how often tokens like this crashed."
+            href="/calls"
+            cta="See the track record"
           >
-            {rug?.leadHours != null && (
+            {red && red.graded > 0 && (
               <div className="mini-verdict verdict-high-risk">
-                <span className="mini-score">{rug.leadHours}h</span>
-                <span><b>{rug.symbol}</b> · warned before the −{rug.crash!.dropPct.toFixed(0)}% crash</span>
+                <span className="mini-score">{Math.round((red.crashRate ?? 0) * 100)}%</span>
+                <span><b>of tokens called red</b> crashed within 24h ({red.graded} graded)</span>
               </div>
             )}
           </FeatureCard>
           <FeatureCard
-            badge="NEW"
             icon="gift"
             tag="You come back"
             title="Weekly check-up + Wrapped"
@@ -203,6 +229,7 @@ export default async function Home() {
         </div>
         <p className="also">
           Also:
+          <Link href={`/replay?token=${DEMO_RUG}`} className="chip"><Icon name="rewind" size={16} /> Rug Replay</Link>
           <Link href="/piggy" className="chip"><Icon name="piggy" size={16} /> Piggy bank (DCA)</Link>
           <Link href={`/t/${DEMO_SAFE}`} className="chip"><Icon name="share" size={16} /> Ask SolBuddy links</Link>
           <Link href="/wallet" className="chip"><Icon name="send" size={16} /> Telegram digest</Link>
@@ -212,7 +239,7 @@ export default async function Home() {
       {/* ---------- Numbers strip (facts about the product, no made-up stats) ---------- */}
       <section className="numbers glass" aria-label="SolBuddy at a glance">
         <div><b>11</b><span>safety checks per token</span></div>
-        <div><b>8</b><span>CoinGecko endpoints in use</span></div>
+        <div><b>{board ? board.calls.toLocaleString() : "Hourly"}</b><span>{board ? "tokens called, on-chain receipts" : "calls on new tokens, on-chain receipts"}</span></div>
         <div><b>1 tap</b><span>to buy or save via Blink</span></div>
         <div><b>Mon 8:00</b><span>weekly digest (Vietnam time)</span></div>
       </section>
@@ -252,6 +279,7 @@ export default async function Home() {
         <div className="limits">
           <div className="glass"><b>It can&apos;t catch every scam</b><p className="muted small">The score is a set of simple, transparent rules on CoinGecko data. A clever scam can pass them.</p></div>
           <div className="glass"><b>Replay uses what has history</b><p className="muted small">Pool age, price change and volume are replayed hour by hour. Liquidity and holders have no hourly history, so they are left out.</p></div>
+          <div className="glass"><b>The track record is young</b><p className="muted small">Calls started on 10 Dec 2026. Early crash rates rest on few tokens; the page always shows how many.</p></div>
           <div className="glass"><b>Weekly change is hold-based</b><p className="muted small">It assumes you held the same amounts all week. It is not a trade-by-trade PnL.</p></div>
         </div>
       </section>
