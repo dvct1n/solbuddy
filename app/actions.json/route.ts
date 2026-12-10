@@ -5,7 +5,9 @@ export function GET() {
   return new Response(
     JSON.stringify({
       rules: [
-        { pathPattern: "/api/actions/**", apiPath: "/api/actions/**" }
+        { pathPattern: "/api/actions/**", apiPath: "/api/actions/**" },
+        // "Ask SolBuddy" share links: https://<app>/t/<mint> unfurls as a Blink on X
+        { pathPattern: "/t/*", apiPath: "/api/actions/swap?mint=*" },
       ],
     }),
     { headers: ACTION_HEADERS },

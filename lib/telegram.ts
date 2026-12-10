@@ -31,7 +31,7 @@ const ATTRIBUTION = `\n<i>Data provided by <a href="https://www.coingecko.com/en
 
 export function digestMessage(d: Digest): { html: string; buttons: Button[][] } {
   const short = `${d.wallet.slice(0, 4)}…${d.wallet.slice(-4)}`;
-  const lines = [`<b>🐷 Your weekly SolBuddy digest</b> · <code>${short}</code>`, ""];
+  const lines = [`<b>🐷 Your weekly SolBuddy digest</b> · <code>${short}</code>`, `Wallet health: <b>${d.health.grade}</b> (${d.health.score}/100)`, ""];
   for (const s of d.summary) lines.push(`• ${esc(s)}`);
   if (d.lines.length) {
     lines.push("", "<b>Top holdings</b>");
@@ -42,7 +42,10 @@ export function digestMessage(d: Digest): { html: string; buttons: Button[][] } 
     }
   }
   lines.push(ATTRIBUTION);
-  const buttons: Button[][] = [[{ text: "📊 Open full report", url: `${APP_URL}/wallet?address=${d.wallet}` }]];
+  const buttons: Button[][] = [[
+    { text: "📊 Full report", url: `${APP_URL}/wallet?address=${d.wallet}` },
+    { text: "🎁 Share my week", url: `${APP_URL}/w/${d.wallet}` },
+  ]];
   if (d.piggy) {
     const g = d.piggy.goal;
     buttons.push([
@@ -66,7 +69,7 @@ export function safetyMessage(r: SafetyReport): { html: string; buttons: Button[
     lines.push(`${s} ${esc(c.title)}${c.value ? ` (${esc(c.value)})` : ""}`);
   }
   lines.push(ATTRIBUTION);
-  const buttons: Button[][] = [[{ text: "🔍 Full report", url: `${APP_URL}/?token=${r.address}` }]];
+  const buttons: Button[][] = [[{ text: "🔍 Full report", url: `${APP_URL}/t/${r.address}` }]];
   if (r.verdict !== "high-risk") buttons.push([{ text: `💱 Buy ${r.symbol} (Blink)`, url: blinkUrl(`/api/actions/swap?mint=${r.address}`) }]);
   return { html: lines.join("\n"), buttons };
 }

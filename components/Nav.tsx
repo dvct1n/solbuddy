@@ -24,6 +24,7 @@ export default function Nav() {
         {link("/", "Check a token")}
         {link("/wallet", "My week")}
         {link("/piggy", "Piggy bank")}
+        {link("/replay", "Rug Replay")}
       </nav>
       <WalletMultiButton />
     </header>

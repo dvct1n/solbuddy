@@ -168,6 +168,33 @@ export async function getPoolDailyOhlcv(
   return r.data.attributes.ohlcv_list;
 }
 
+/**
+ * Hourly OHLCV for a pool (USD, for the given token), oldest first, starting at `fromTs` (unix seconds,
+ * usually the pool creation time) and walking forward in 1000-hour windows, so old rugs are covered too.
+ */
+export async function getPoolHourlyOhlcv(
+  poolAddress: string,
+  tokenAddress: string,
+  fromTs: number,
+  maxCandles = 2000,
+): Promise<[number, number, number, number, number, number][]> {
+  const byTs = new Map<number, [number, number, number, number, number, number]>();
+  const now = Math.floor(Date.now() / 1000);
+  for (let end = fromTs + 1000 * 3600; byTs.size < maxCandles; end += 1000 * 3600) {
+    const before = Math.min(end, now);
+    const qs = new URLSearchParams({
+      aggregate: "1", limit: "1000", currency: "usd", token: tokenAddress, before_timestamp: String(before),
+    });
+    const r = await cg<{ data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }>(
+      `/onchain/networks/solana/pools/${poolAddress}/ohlcv/hour?${qs}`,
+      900,
+    );
+    for (const c of r.data.attributes.ohlcv_list) if (c[0] >= fromTs - 3600) byTs.set(c[0], c);
+    if (before >= now) break;
+  }
+  return [...byTs.values()].sort((a, b) => a[0] - b[0]).slice(0, maxCandles);
+}
+
 /** Search Solana pools by name/symbol: /onchain/search/pools?query=...&network=solana */
 export async function searchSolanaPools(query: string): Promise<Pool[]> {
   const r = await cg<{ data: JsonApiItem<any>[] }>(

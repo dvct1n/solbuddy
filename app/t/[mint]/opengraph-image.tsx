@@ -1,0 +1,41 @@
+import { ImageResponse } from "next/og";
+import { checkToken } from "@/lib/safety";
+
+export const size = { width: 1200, height: 630 };
+export const contentType = "image/png";
+export const alt = "SolBuddy token safety score";
+
+const COLORS = { "looks-ok": "#14f195", "be-careful": "#ffc94d", "high-risk": "#ff5d6c" } as const;
+const LABEL = { "looks-ok": "LOOKS OK", "be-careful": "BE CAREFUL", "high-risk": "HIGH RISK" } as const;
+
+export default async function Image({ params }: { params: Promise<{ mint: string }> }) {
+  const { mint } = await params;
+  let r;
+  try {
+    r = await checkToken(mint);
+  } catch {
+    r = null;
+  }
+  const c = r ? COLORS[r.verdict] : "#8e9ab8";
+  return new ImageResponse(
+    (
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#0b1020", color: "#e8ecf7", padding: 64, fontFamily: "sans-serif" }}>
+        <div style={{ display: "flex", fontSize: 32, color: "#8e9ab8" }}>Ask SolBuddy · is it safe to buy?</div>
+        <div style={{ display: "flex", alignItems: "center", marginTop: 40 }}>
+          {r?.image ? <img src={r.image} width={120} height={120} style={{ borderRadius: 60, marginRight: 32 }} /> : null}
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <div style={{ fontSize: 80, fontWeight: 800 }}>{r ? r.symbol : "Unknown token"}</div>
+            <div style={{ fontSize: 28, color: "#8e9ab8" }}>{r ? r.name : mint.slice(0, 12) + "…"}</div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginLeft: "auto", border: `6px solid ${c}`, borderRadius: 32, padding: "16px 40px" }}>
+            <div style={{ fontSize: 120, fontWeight: 900, color: c }}>{r ? r.score : "?"}</div>
+            <div style={{ fontSize: 30, fontWeight: 700, color: c }}>{r ? LABEL[r.verdict] : ""}</div>
+          </div>
+        </div>
+        <div style={{ display: "flex", fontSize: 34, marginTop: 40, lineHeight: 1.3 }}>{r ? r.headline : ""}</div>
+        <div style={{ display: "flex", marginTop: "auto", fontSize: 24, color: "#8e9ab8" }}>Data provided by CoinGecko · Swaps via Jupiter on Solana</div>
+      </div>
+    ),
+    size,
+  );
+}

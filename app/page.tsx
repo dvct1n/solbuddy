@@ -5,7 +5,9 @@ import SafetyCard from "@/components/SafetyCard";
 import TxStatus from "@/components/TxStatus";
 import { useActionTx } from "@/components/useActionTx";
 import type { SafetyReport } from "@/lib/safety";
-import { EXAMPLES, blinkUrl } from "@/lib/constants";
+import { APP_URL, EXAMPLES, blinkUrl } from "@/lib/constants";
+import ShareRow from "@/components/ShareRow";
+import { logCheck } from "@/components/checkLog";
 
 function Checker() {
   const params = useSearchParams();
@@ -15,7 +17,6 @@ function Checker() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [amount, setAmount] = useState("0.1");
-  const [copied, setCopied] = useState(false);
   const tx = useActionTx();
 
   async function check(q: string) {
@@ -29,6 +30,7 @@ function Checker() {
       const j = await res.json();
       if (!res.ok) throw new Error(j.error);
       setReport(j);
+      logCheck({ mint: j.address, symbol: j.symbol, verdict: j.verdict, score: j.score });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -99,22 +101,15 @@ function Checker() {
                 <TxStatus status={tx.status} />
               </>
             )}
-            <h4>Share as a Blink</h4>
+            <h4>Ask SolBuddy: share this check</h4>
             <p className="muted small">
-              Anyone can open this link to see the same safety check and buy in one tap from their wallet.
+              Reply to a shill tweet with this link. It shows the safety score, and on X it unfurls as a Blink with a buy
+              button. <a href={blink} target="_blank" rel="noreferrer">Open the Blink</a>
             </p>
-            <div className="row">
-              <input readOnly value={blink} />
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(blink);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-                }}
-              >
-                {copied ? "Copied" : "Copy"}
-              </button>
-            </div>
+            <ShareRow
+              url={`${APP_URL}/t/${report.address}`}
+              text={`Asked SolBuddy about $${report.symbol}: ${report.score}/100 (${report.verdict.replace("-", " ")}).`}
+            />
           </section>
         </>
       )}

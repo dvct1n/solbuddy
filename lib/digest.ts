@@ -5,6 +5,7 @@ import { checkToken } from "./safety";
 import { MAJORS } from "./constants";
 import { usd } from "./scoring";
 import type { PiggyGoal } from "./store";
+import { walletHealth, type Health } from "./health";
 
 export type DigestLine = {
   mint: string;
@@ -32,6 +33,7 @@ export type Digest = {
   worstMover: DigestLine | null;
   warnings: { symbol: string; mint: string; verdict: string; reason: string }[];
   piggy?: { goal: PiggyGoal; savedUsd: number; progressPct: number } | null;
+  health: Health;
   summary: string[];
   generatedAt: string;
   source: "CoinGecko";
@@ -131,8 +133,17 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
     piggyOut = { goal: piggy, savedUsd, progressPct: piggy.targetUsd > 0 ? Math.min(100, (savedUsd / piggy.targetUsd) * 100) : 0 };
   }
 
+  const health = walletHealth({
+    holdings: priced.map((l) => ({
+      valueUsd: l.valueUsd,
+      isStableOrMajor: MAJORS.has(l.mint),
+      verdict: (l.risk?.verdict as any) ?? null,
+    })),
+    unpricedCount,
+  });
+
   const summary: string[] = [];
-  summary.push(`Your wallet is worth about ${usd(totalUsd)} right now.`);
+  summary.push(`Your wallet is worth about ${usd(totalUsd)} right now. Health grade: ${health.grade} (${health.score}/100).`);
   if (change7dUsd != null && change7dPct != null) {
     const dir = change7dUsd >= 0 ? "up" : "down";
     summary.push(
@@ -157,6 +168,7 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
     worstMover,
     warnings,
     piggy: piggyOut,
+    health,
     summary,
     generatedAt: new Date().toISOString(),
     source: "CoinGecko",

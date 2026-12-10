@@ -4,6 +4,9 @@ import { useSearchParams } from "next/navigation";
 import { useWallet } from "@solana/wallet-adapter-react";
 import Attribution from "@/components/Attribution";
 import type { Digest } from "@/lib/digest";
+import ShareRow from "@/components/ShareRow";
+import { avoidedThisWeek, type CheckLogEntry } from "@/components/checkLog";
+import { APP_URL } from "@/lib/constants";
 
 const BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
 
@@ -19,6 +22,7 @@ function WalletDigest() {
   const [d, setD] = useState<Digest | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [avoided, setAvoided] = useState<CheckLogEntry[]>([]);
 
   useEffect(() => {
     if (!address && publicKey) setAddress(publicKey.toBase58());
@@ -40,6 +44,7 @@ function WalletDigest() {
       const j = await res.json();
       if (!res.ok) throw new Error(j.error);
       setD(j);
+      setAvoided(avoidedThisWeek(new Set((j as Digest).lines.map((l) => l.mint))));
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -73,6 +78,13 @@ function WalletDigest() {
               </b>
             </div>
           </div>
+          <div className="health">
+            <div className={`grade grade-${d.health.grade}`}>{d.health.grade}</div>
+            <div>
+              <b>Wallet health {d.health.score}/100</b>
+              <ul>{d.health.reasons.map((r, i) => <li key={i}>{r.text}</li>)}</ul>
+            </div>
+          </div>
           <ul className="summary">{d.summary.map((s, i) => <li key={i}>{s}</li>)}</ul>
           {d.piggy && (
             <div className="piggy-bar">
@@ -102,6 +114,17 @@ function WalletDigest() {
             </tbody>
           </table>
           <p className="muted small">7-day change assumes you held the same amounts all week (from daily CoinGecko pool prices).</p>
+          <h3>🎁 Your weekly Wrapped</h3>
+          <p className="muted small">
+            {avoided.length
+              ? `You checked and skipped ${avoided.length} high-risk token(s) this week: ${avoided.map((a) => a.symbol).join(", ")}. Nice save.`
+              : "Tokens you check and skip on SolBuddy this week show up here as risky tokens avoided."}
+          </p>
+          <img className="wrapped" src={`/api/card?wallet=${d.wallet}&avoided=${avoided.length}`} alt="Weekly wallet card" />
+          <ShareRow
+            url={`${APP_URL}/w/${d.wallet}?avoided=${avoided.length}`}
+            text={`My Solana wallet got a ${d.health.grade} on SolBuddy this week${avoided.length ? ` and I dodged ${avoided.length} risky token(s)` : ""}.`}
+          />
           {BOT && (
             <a className="button" href={`https://t.me/${BOT}?start=${d.wallet}`} target="_blank" rel="noreferrer">
               📬 Send me this every Monday on Telegram

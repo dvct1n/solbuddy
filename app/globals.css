@@ -56,3 +56,9 @@ button.secondary { background:transparent; color:var(--muted); border:1px solid 
 .form { display:grid; gap:12px; }
 .form label { display:grid; gap:6px; color:var(--muted); font-size:14px; }
 code { word-break: break-all; }
+.replay-chart { width:100%; height:auto; background:#0e1427; border-radius:10px; margin:12px 0; }
+.wrapped { width:100%; border-radius:16px; border:1px solid var(--line); margin:12px 0; }
+.grade { font-size:56px; font-weight:900; width:96px; height:96px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:6px solid currentColor; }
+.grade-A { color:#14f195 } .grade-B { color:#7ee787 } .grade-C { color:#ffc94d } .grade-D { color:#ff9f43 } .grade-F { color:#ff5d6c }
+.health { display:flex; gap:20px; align-items:center; margin:12px 0; }
+.health ul { margin:0; padding-left:18px; color:var(--muted); font-size:14px; }
