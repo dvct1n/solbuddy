@@ -1,14 +1,16 @@
-# SolBuddy: your Solana wallet companion
+# SolBuddy: the Solana token checker that keeps receipts
 
-SolBuddy helps crypto newcomers on Solana do three things, in plain language:
+Every token checker says its score is accurate. SolBuddy proves it in public.
 
-1. **Check before you buy.** Paste any Solana token (address or symbol) and get a 0–100 safety score with simple explanations: is there enough liquidity, how old is the pool, do a few wallets own most of it, can the creator print or freeze tokens, is it a honeypot. If it looks OK you can swap right away (Jupiter), in the app or through a shareable **Blink**. High-risk tokens are blocked.
-2. **Save steadily with a piggy bank.** Set a goal ("Trip to Da Nang, $300"), pick a token that passes the safety check, and save a fixed dollar amount each week in one tap (DCA). The safety check runs again every week; if the token turns risky, saving pauses.
-3. **Understand your week.** A weekly digest for any wallet: what it's worth, how it changed in 7 days, which token helped and which hurt, risk warnings for what you hold, and piggy bank progress. Delivered every Monday on **Telegram**, with a one-tap Blink to make this week's piggy bank deposit.
+**Proof-of-Call** ([`/calls`](https://solbuddy.vercel.app/calls)). Every hour SolBuddy scores the newest Solana tokens from CoinGecko's `new_pools` feed, hashes the whole batch of calls and writes the sha256 to Solana in a memo transaction, *before* anyone knows how those tokens will end. 24 hours later it grades each call from CoinGecko's hourly candles (crashed = lost 70% or more). The result is a live scoreboard of crash rates by verdict and by score, a share page for every call, and, on every check of a brand-new token, a line a newcomer understands: *"N out of 10 new tokens with a score like this lost 70%+ within 24 hours"* (shown only once that score bucket has at least 20 graded calls). Anyone can recompute a batch hash in the browser and compare it with the memo on Solscan, so a bad call can't be edited away.
 
-The loop is **check → buy → track → come back every week**.
+The scoreboard then powers a wallet companion for newcomers:
 
-**Proof-of-Call: a safety score with a public, tamper-proof track record** (`/calls`). Every token checker says it is accurate; SolBuddy proves it. Every hour it scores the newest Solana tokens from CoinGecko's `new_pools` feed, writes the sha256 of those calls on Solana (memo) *before* anyone knows how they end, and 24 hours later grades each call from CoinGecko's hourly candles. The result is a live scoreboard ("tokens we called high-risk crashed X% of the time") and, on every check of a brand-new token, a line a newcomer understands: *"8 out of 10 new tokens with a score like this lost 70%+ within 24 hours."* Anyone can recompute a batch hash in the browser and compare it with the memo on Solscan.
+1. **Check before you buy.** Paste any Solana token (address or symbol) and get a 0–100 safety score with plain explanations: liquidity, pool age, holder concentration, mint and freeze authority, honeypot flags. SolBuddy says when it could not verify something instead of guessing. If it looks OK you can swap right away through Jupiter, in the app or through a shareable **Blink**. High-risk tokens are blocked.
+2. **Save steadily with a piggy bank.** Set a goal ("Trip to Da Nang, $300"), pick a token that passes the check, and save a fixed dollar amount each week in one tap (DCA). The check runs again every week; if the token turns risky, saving pauses.
+3. **Understand your week.** A weekly digest for any wallet: value, 7-day change, best and worst token, risk warnings for what you hold, and piggy bank progress. Delivered every Monday on **Telegram**, with a one-tap Blink for this week's deposit.
+
+The loop is **check → buy → track → come back every week**, and every score comes with a track record.
 
 Plus three extras:
 
@@ -28,11 +30,11 @@ Live images rendered by the app from current CoinGecko data:
 
 | Ask SolBuddy share card (`/t/<mint>`) | Weekly Wrapped card (`/api/card`) |
 |---|---|
-| ![JUP safety card](https://solbuddy.vercel.app/t/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN/opengraph-image) | ![Wrapped card](https://solbuddy.vercel.app/api/card?wallet=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM |
+| ![JUP safety card](https://solbuddy.vercel.app/t/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN/opengraph-image) | ![Wrapped card](https://solbuddy.vercel.app/api/card?wallet=9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM) |
 
-_TODO before submitting: add 2 UI screenshots (token check, Rug Replay) to `docs/`._
+_TODO before submitting: add 2 UI screenshots (token check, `/calls` scoreboard with receipts) to `docs/`._
 
-UI: Apple-style Liquid Glass (dark), picked with the ui-ux-pro-max design skill: translucent glass for navigation, controls and cards, system SF / Inter type, Apple system colors for verdicts, SVG icons, a bottom tab bar on mobile, and fallbacks for reduced transparency and reduced motion.
+UI: a flat dark "Graphite" style: bento cards, white pill buttons, a segmented nav, Figtree and Plus Jakarta Sans type, and fallbacks for reduced motion.
 
 ## Quick start
 
