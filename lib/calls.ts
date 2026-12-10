@@ -13,6 +13,8 @@ import {
 const BATCHES = "solbuddy:calls:batches";
 const OUTCOMES = "solbuddy:calls:outcomes";
 const SEEN = "solbuddy:calls:seen"; // mint -> batch id, so a token is only called once
+const SKIP = "solbuddy:calls:skip"; // mint -> reason: tokens never to call (stablecoins, wrapped, liquid staking)
+const EXCLUDED_CATEGORIES = /stablecoin|liquid staking|bridged|wrapped/;
 const ATTEMPTS = "solbuddy:calls:attempts"; // "batch:mint" -> failed grading attempts
 /** After this many failed candle fetches a call is recorded as "no-data" and left out of every rate. */
 const MAX_GRADE_ATTEMPTS = 6;
@@ -23,6 +25,8 @@ const LAUNCHPAD_SAMPLE = 10;
 /** Established tokens from CoinGecko's trending pools, so the record has calls across the whole score range. */
 const TRENDING_SAMPLE = 15;
 const TRENDING_MIN_LIQUIDITY = 50_000;
+/** At most this many trending tokens are looked up per run to fill the trending slots. */
+const TRENDING_LOOKUPS = 32;
 const LAUNCHPAD_DEXES = new Set(["pump-fun", "raydium-launchlab", "meteora-dbc", "moonshot", "boop-fun", "believe", "bonk-fun", "letsbonk-fun"]);
 
 const num = (v: unknown): number | null => {
@@ -64,81 +68,98 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
     Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null))),
     Promise.all([1, 2, 3].map((p) => getTrendingSolanaPools(p).catch(() => null))),
   ]);
-  const seenNow = new Set<string>();
   type Candidate = { pool: any; token: any; mint: string; source: "new" | "trending" };
-  const collect = (list: typeof pages, source: Candidate["source"]) => {
+  // A mint is only claimed by a list once it passes that list's filter, so a trending token that is too small to count
+  // as established can still be called as a new token.
+  const claimed = new Set<string>();
+  const collect = (list: typeof pages, source: Candidate["source"], keep: (pool: any) => boolean) => {
     const out: Candidate[] = [];
     for (const page of list) {
       if (!page) continue;
       for (const pool of page.pools) {
         const mint = tokenIdToAddress(pool.base_token_id);
-        if (!mint || seenNow.has(mint) || MAJORS.has(mint)) continue;
-        seenNow.add(mint);
+        if (!mint || claimed.has(mint) || MAJORS.has(mint) || !keep(pool)) continue;
+        claimed.add(mint);
         out.push({ pool, token: page.tokens.get(pool.base_token_id) ?? null, mint, source });
       }
     }
     return out;
   };
   // Trending first so a token that is both new and trending counts once, as trending.
-  const trending = collect(trendingPages, "trending").filter(
-    (c) => (num(c.pool.reserve_in_usd) ?? 0) >= TRENDING_MIN_LIQUIDITY && !LAUNCHPAD_DEXES.has(c.pool.dex)
-      && (num(c.pool.fdv_usd) ?? 0) < 2_000_000_000, // large caps are not what a newcomer needs checked
+  const trending = collect(trendingPages, "trending", (pool) =>
+    (num(pool.reserve_in_usd) ?? 0) >= TRENDING_MIN_LIQUIDITY && !LAUNCHPAD_DEXES.has(pool.dex)
+      && (num(pool.fdv_usd) ?? 0) < 2_000_000_000, // large caps are not what a newcomer needs checked
   );
-  const candidates = collect(pages, "new");
+  const candidates = collect(pages, "new", () => true);
   // Most brand-new pools are launchpad bonding curves that all score ~0. To learn something, each run takes mostly
   // tradable pools (a real DEX pool with at least $5K liquidity), plus a smaller sample of launchpad tokens.
   const isLaunchpad = (dex: string) => LAUNCHPAD_DEXES.has(dex);
   const tradable = candidates.filter((c) => !isLaunchpad(c.pool.dex) && (num(c.pool.reserve_in_usd) ?? 0) >= 5_000);
   const launchpad = candidates.filter((c) => isLaunchpad(c.pool.dex));
-  const fresh: typeof candidates = [];
-  const take = async (list: typeof candidates, max: number) => {
+  const skipped = await hgetall(SKIP).catch(() => ({} as Record<string, string>));
+  const notYet = async (c: Candidate) => !skipped[c.mint] && !(await hget(SEEN, c.mint));
+
+  const toCall = async ({ pool, token, mint, source }: Candidate): Promise<Call | null> => {
+    // The score needs the security data (authorities, honeypot, holders). If CoinGecko can't give it, try once
+    // more, then skip the token rather than commit a score SolBuddy would never show.
+    const info = await getTokenInfo(mint)
+      .catch(() => new Promise((r) => setTimeout(r, 1500)).then(() => getTokenInfo(mint)))
+      .catch(() => null);
+    if (!info) return null;
+    // Stablecoins, wrapped and liquid-staking tokens are not rug candidates; leave them out for good, so they don't
+    // take a slot again every hour.
+    if (EXCLUDED_CATEGORIES.test(((info as any).categories ?? []).join(" ").toLowerCase())) {
+      await hset(SKIP, mint, "category");
+      return null;
+    }
+    const call = buildCall(
+      {
+        mint,
+        symbol: token?.symbol ?? info?.symbol ?? "?",
+        name: token?.name ?? info?.name ?? "",
+        pool: pool.address,
+        dex: pool.dex,
+        poolCreatedAt: pool.pool_created_at,
+        priceUsd: num(pool.base_token_price_usd),
+        liquidityUsd: num(pool.reserve_in_usd),
+        volume24hUsd: num(pool.volume_usd?.h24),
+        priceChange24hPct: num(pool.price_change_percentage?.h24),
+        top10HolderPct: num(info?.holders?.distribution_percentage?.top_10),
+        holderCount: info?.holders?.count ?? null,
+        mintAuthority: info?.mint_authority,
+        freezeAuthority: info?.freeze_authority,
+        isHoneypot: info?.is_honeypot,
+        developerHoldingPct: num(info?.developer_holding_percentage),
+        gtScore: num(info?.gt_score),
+        launchpadCompleted: info?.launchpad_details ? info.launchpad_details.completed : undefined,
+      },
+      now,
+    );
+    return call ? { ...call, source } : null;
+  };
+
+  // Trending: look tokens up in small groups until the 15 slots hold tokens that actually qualify (or the list ends).
+  const trendingCalls: Call[] = [];
+  const queue: Candidate[] = [];
+  for (const c of trending) if (await notYet(c)) queue.push(c);
+  for (let i = 0; i < queue.length && i < TRENDING_LOOKUPS && trendingCalls.length < TRENDING_SAMPLE; i += 8) {
+    const got = await mapLimit(queue.slice(i, Math.min(i + 8, TRENDING_LOOKUPS)), 8, toCall);
+    for (const c of got) if (c && trendingCalls.length < TRENDING_SAMPLE) trendingCalls.push(c);
+  }
+
+  const fresh: Candidate[] = [];
+  const take = async (list: Candidate[], max: number) => {
     for (const c of list) {
-      if (fresh.length >= MAX_CALLS_PER_RUN || max <= 0) break;
-      if (fresh.includes(c) || (await hget(SEEN, c.mint))) continue;
+      if (trendingCalls.length + fresh.length >= MAX_CALLS_PER_RUN || max <= 0) break;
+      if (fresh.includes(c) || !(await notYet(c))) continue;
       fresh.push(c);
       max--;
     }
   };
-  await take(trending, TRENDING_SAMPLE);
-  await take(tradable, MAX_CALLS_PER_RUN - LAUNCHPAD_SAMPLE - fresh.length);
-  await take(launchpad, MAX_CALLS_PER_RUN - fresh.length);
+  await take(tradable, MAX_CALLS_PER_RUN - LAUNCHPAD_SAMPLE - trendingCalls.length);
+  await take(launchpad, MAX_CALLS_PER_RUN - trendingCalls.length - fresh.length);
 
-  const calls = (
-    await mapLimit(fresh, 8, async ({ pool, token, mint, source }): Promise<Call | null> => {
-      // The score needs the security data (authorities, honeypot, holders). If CoinGecko can't give it, try once
-      // more, then skip the token rather than commit a score SolBuddy would never show.
-      const info = await getTokenInfo(mint)
-        .catch(() => new Promise((r) => setTimeout(r, 1500)).then(() => getTokenInfo(mint)))
-        .catch(() => null);
-      if (!info) return null;
-      // Stablecoins, wrapped and liquid-staking tokens are not rug candidates; leave them out.
-      if (/stablecoin|liquid staking|bridged|wrapped/.test(((info as any).categories ?? []).join(" ").toLowerCase())) return null;
-      const call = buildCall(
-        {
-          mint,
-          symbol: token?.symbol ?? info?.symbol ?? "?",
-          name: token?.name ?? info?.name ?? "",
-          pool: pool.address,
-          dex: pool.dex,
-          poolCreatedAt: pool.pool_created_at,
-          priceUsd: num(pool.base_token_price_usd),
-          liquidityUsd: num(pool.reserve_in_usd),
-          volume24hUsd: num(pool.volume_usd?.h24),
-          priceChange24hPct: num(pool.price_change_percentage?.h24),
-          top10HolderPct: num(info?.holders?.distribution_percentage?.top_10),
-          holderCount: info?.holders?.count ?? null,
-          mintAuthority: info?.mint_authority,
-          freezeAuthority: info?.freeze_authority,
-          isHoneypot: info?.is_honeypot,
-          developerHoldingPct: num(info?.developer_holding_percentage),
-          gtScore: num(info?.gt_score),
-          launchpadCompleted: info?.launchpad_details ? info.launchpad_details.completed : undefined,
-        },
-        now,
-      );
-      return call ? { ...call, source } : null;
-    })
-  ).filter((c): c is Call => c != null);
+  const calls = [...trendingCalls, ...(await mapLimit(fresh, 8, toCall)).filter((c): c is Call => c != null)];
   if (!calls.length) return null;
 
   const hash = createHash("sha256").update(canonicalBatch(id, calls, CANONICAL_VERSION)).digest("hex");

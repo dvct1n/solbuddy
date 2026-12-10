@@ -73,7 +73,7 @@ test("scoreboard: crash rates per verdict; only due calls are graded", () => {
 test("canonical v2 sorts mints in byte order; v1 (first batches) keeps its old order", () => {
   const lower = buildCall(input({ mint: "Mg" + "7".repeat(42) }), T0)!;
   const upper = buildCall(input({ mint: "MK" + "7".repeat(42) }), T0)!;
-  const v2 = canonicalBatch("2026-12-10T18", [lower, upper]).split("\n");
+  const v2 = canonicalBatch("2026-12-10T18", [lower, upper], 2).split("\n");
   assert.equal(v2[0], "solbuddy-calls-v2");
   assert.ok(v2[2].startsWith("MK") && v2[3].startsWith("Mg"), "byte order: uppercase K before lowercase g");
   const v1 = canonicalBatch("2026-12-10T17", [lower, upper], 1).split("\n");

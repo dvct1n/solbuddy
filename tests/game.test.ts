@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { botPick, canonicalRound, pickMessage, rankPlayers, roundCalls, scorePicks, ROUND_SIZE } from "../lib/game-core.ts";
+import { botPick, canonicalRound, entryStart, isRanked, nextHour, pickMessage, rankPlayers, roundCalls, scorePicks, validStart, windowOutcome, ROUND_SIZE } from "../lib/game-core.ts";
+import { canonicalBatch, type Ohlcv } from "../lib/calls-core.ts";
 import type { Call, Outcome } from "../lib/calls-core.ts";
 
 const call = (i: number, over: Partial<Call> = {}): Call => ({
@@ -36,11 +37,67 @@ test("signed message and committed round text are canonical", () => {
   const t = canonicalRound("r", [
     { wallet: "b", picks: { y: "S", x: "C" }, sig: "s2", at: 2 },
     { wallet: "a", picks: { x: "S", y: "S" }, sig: "s1", at: 1 },
-  ]);
+  ], 1);
   assert.equal(t, "solbuddy-picks-v1\nr\na|x:S,y:S|s1\nb|x:C,y:S|s2");
   const ranked = rankPlayers([
-    { wallet: "a", rounds: 1, correct: 3, counted: 5, wins: 0, ties: 1, losses: 0 },
-    { wallet: "b", rounds: 1, correct: 4, counted: 5, wins: 1, ties: 0, losses: 0 },
+    { wallet: "a", rounds: 1, graded: 1, correct: 3, counted: 5, wins: 0, ties: 1, losses: 0 },
+    { wallet: "b", rounds: 1, graded: 1, correct: 4, counted: 5, wins: 1, ties: 0, losses: 0 },
   ]);
   assert.equal(ranked[0].wallet, "b");
+});
+
+test("round never pads with untradable or extra trending tokens; too few eligible = no round", () => {
+  const few = [
+    ...Array.from({ length: 6 }, (_, i) => call(i, { source: "trending" })),
+    call(100, { source: "new", liquidityUsd: 20_000 }),
+    ...Array.from({ length: 10 }, (_, i) => call(200 + i, { source: "new", liquidityUsd: 100 })),
+  ];
+  assert.equal(roundCalls({ id: "2026-12-10T19", calls: few }).length, 3); // 2 trending + the 1 tradable new token
+  assert.deepEqual(roundCalls({ id: "2026-12-10T19", calls: few.slice(6) }), []); // 1 eligible token: no round
+  const r = roundCalls({ id: "2026-12-10T19", calls: few });
+  assert.ok(r.filter((c) => c.source === "trending").length <= 2 && r.every((c) => (c.liquidityUsd ?? 0) >= 5_000));
+});
+
+test("batch text v3 hashes the fields that pick the round (source, liquidity)", () => {
+  const a = [call(1, { source: "trending", liquidityUsd: 60_000 }), call(2)];
+  const b = [call(1, { source: "new", liquidityUsd: 60_000 }), call(2)];
+  assert.notEqual(canonicalBatch("x", a), canonicalBatch("x", b));
+  assert.equal(canonicalBatch("x", a, 2), canonicalBatch("x", b, 2)); // old format kept for old batches
+  assert.match(canonicalBatch("x", [call(3, { liquidityUsd: null })]), /^solbuddy-calls-v3\nx\nMint3x+\|Pool3\|0\|1\|10\|high-risk\|new\|$/);
+});
+
+test("2b: each player is graded from the first full hour after signing; the server only takes that hour", () => {
+  const T = 1765393200 + 420; // 19:07 UTC
+  assert.equal(nextHour(T), 1765396800);
+  assert.equal(nextHour(1765396800), 1765400400); // exactly on the hour: the next one
+  assert.ok(validStart(nextHour(T + 5000), T + 5000));
+  assert.ok(!validStart(nextHour(T), T + 5000)); // an earlier hour (moves already visible) is refused
+  assert.equal(entryStart({ at: T + 100 }), nextHour(T));
+  const m = pickMessage("r", "W", ["a"], { a: "C" }, nextHour(T));
+  assert.match(m, /^SolBuddy Beat the Bot v2\nround=r\nwallet=W\ngraded_from=2025-12-10T20:00Z\na:C/);
+
+  // Token rugs in the first hour after the call (price 1 -> 0.01), then sits flat.
+  const c = call(1, { at: T, priceUsd: 1 });
+  const H = (t: number, o: number, l: number, cl: number): Ohlcv => [t, o, o, l, cl, 1];
+  const candles: Ohlcv[] = [H(1765393200, 1, 0.01, 0.01)];
+  for (let h = 1; h <= 28; h++) candles.push(H(1765393200 + h * 3600, 0.01, 0.01, 0.01));
+  const early = windowOutcome(c, candles, "r", nextHour(T), 0);
+  const late = windowOutcome(c, candles, "r", nextHour(T) + 3600, 0);
+  assert.equal(early.result, "survived"); // graded from 20:00 the crash already happened: no free win for a late pick
+  assert.equal(late.result, "survived");
+  // A crash after the start still counts.
+  const c2: Ohlcv[] = candles.map((k) => (k[0] >= nextHour(T) + 3 * 3600 ? H(k[0], 0.001, 0.001, 0.001) : H(k[0], 1, 1, 1)));
+  assert.equal(windowOutcome(c, c2, "r", nextHour(T), 0).result, "crashed");
+});
+
+test("committed round text v2 includes each entry's grading start", () => {
+  const t = canonicalRound("r", [{ wallet: "a", picks: { x: "S" }, sig: "s", at: 10, start: 3600, v: 2 }]);
+  assert.equal(t, "solbuddy-picks-v2\nr\na|3600|x:S|s");
+});
+
+test("leaderboard ranks players with 3+ graded rounds above one lucky wallet", () => {
+  const lucky = { wallet: "z", rounds: 1, graded: 1, correct: 5, counted: 5, wins: 1, ties: 0, losses: 0 };
+  const steady = { wallet: "y", rounds: 3, graded: 3, correct: 9, counted: 15, wins: 1, ties: 1, losses: 1 };
+  assert.ok(!isRanked(lucky) && isRanked(steady));
+  assert.equal(rankPlayers([lucky, steady])[0].wallet, "y");
 });

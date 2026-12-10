@@ -9,7 +9,7 @@ import { replayToken, type ReplayReport } from "@/lib/replay";
 import { usd } from "@/lib/scoring";
 import { getBatch, getPublicRecord, type PublicRecord } from "@/lib/calls";
 import { MIN_CALIBRATION_SAMPLES, type Batch } from "@/lib/calls-core";
-import { PICK_WINDOW_HOURS, roundCalls } from "@/lib/game-core";
+import { PICK_WINDOW_HOURS, isRanked, roundCalls } from "@/lib/game-core";
 import { getGameBoard, type GameBoard } from "@/lib/game";
 
 // The landing page shows real, cached CoinGecko data and the live Proof-of-Call record (refreshed every 5 minutes).
@@ -92,9 +92,9 @@ export default async function Home() {
     safe<GameBoard | null>(getGameBoard()),
   ]);
   const closesAt = roundBatch ? roundBatch.at + PICK_WINDOW_HOURS * 3600 : 0;
-  const roundOpen = Boolean(roundBatch) && closesAt > Math.floor(Date.now() / 1000);
-  const roundTokens = roundBatch && roundOpen ? roundCalls(roundBatch) : [];
-  const leader = game?.leaderboard[0];
+  const roundTokens = roundBatch && closesAt > Math.floor(Date.now() / 1000) ? roundCalls(roundBatch) : [];
+  const roundOpen = roundTokens.length > 0;
+  const leader = game?.leaderboard.find(isRanked);
   const cal = rec?.calibration;
   const red = board?.byVerdict["high-risk"];
   const lastReceipt = rec?.batches.find((b) => b.receipt);

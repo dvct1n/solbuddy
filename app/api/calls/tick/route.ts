@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { commitModel, gradeDue, loadBatches, makeCalls, refreshBoard, retryReceipts } from "@/lib/calls";
-import { commitRounds, refreshGame } from "@/lib/game";
+import { commitRounds, gradeRounds, refreshGame } from "@/lib/game";
 import { hasPersistentStore } from "@/lib/store";
 import { hasReceiptSigner } from "@/lib/receipt";
 import { isTrustedGithubRun } from "@/lib/ghoidc";
@@ -28,9 +28,11 @@ export async function GET(req: NextRequest) {
   // Beat the Bot: commit rounds whose pick window closed, then grade and rank players.
   const batches = await loadBatches();
   const roundsCommitted = await commitRounds(batches);
+  const roundTokensGraded = await gradeRounds(batches);
   await refreshGame(batches);
   return NextResponse.json({
     roundsCommitted,
+    roundTokensGraded,
     model: model ? { hash: model.hash, graded: model.graded, receipt: model.receipt } : null,
     graded,
     recommitted,

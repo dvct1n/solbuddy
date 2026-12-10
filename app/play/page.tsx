@@ -6,6 +6,7 @@ import PlayRound, { type RoundToken } from "@/components/PlayRound";
 import { getBatch, getPublicRecord } from "@/lib/calls";
 import { OUTCOME_HOURS } from "@/lib/calls-core";
 import { getGameBoard, isOpen } from "@/lib/game";
+import { isRanked, MIN_RANKED_ROUNDS } from "@/lib/game-core";
 import { PICK_WINDOW_HOURS, ROUND_SIZE, roundCalls } from "@/lib/game-core";
 
 export const dynamic = "force-dynamic";
@@ -35,21 +36,23 @@ export default async function PlayPage() {
         <span className="eyebrow"><Icon name="target" size={16} /> Beat the Bot</span>
         <h1>Can you spot a rug better than SolBuddy?</h1>
         <p>
-          Every hour, {ROUND_SIZE} fresh Solana tokens from CoinGecko. Call each one: will it lose 70% or more in the next {OUTCOME_HOURS} hours?
-          Sign your picks with your wallet (free, no transaction). They are hashed onto Solana when the round closes, next to SolBuddy&apos;s own
-          committed calls, so nobody can change a pick after the fact. {OUTCOME_HOURS} hours later we see who was right.
+          Every hour, up to {ROUND_SIZE} fresh Solana tokens from CoinGecko. Call each one: will it lose 70% or more in {OUTCOME_HOURS} hours?
+          Sign your picks with your wallet (free, no transaction). You are graded on the {OUTCOME_HOURS} hours from the next full hour after you
+          sign, and SolBuddy&apos;s committed call on the same hours, so nobody wins on price moves they could already see. Picks stay hidden
+          while the round is open, then all of them are hashed onto Solana together, so nobody can copy or change a pick.
         </p>
       </section>
 
       <section className="card">
-        {open ? (
-          <PlayRound round={open.id} closesAt={open.at + PICK_WINDOW_HOURS * 3600} tokens={tokens} />
+        {open && tokens.length ? (
+          <PlayRound round={open.id} closesAt={open.at + PICK_WINDOW_HOURS * 3600} tokens={tokens} serverNow={now} />
         ) : (
           <p>The next round opens at the next hourly run (a few minutes past the hour). Come back then.</p>
         )}
         <p className="small muted">
           SolBuddy&apos;s pick is the verdict it committed on Solana when the token was called: &quot;high risk&quot; means crash. Tokens nobody traded
-          in the 24 hours are void for everyone. Not financial advice; this is a forecasting game, nothing is bought or bet.
+          in the 24 hours are void for everyone. At most 3 wallets per network per round, and the leaderboard ranks players after {MIN_RANKED_ROUNDS} graded
+          rounds. Not financial advice; this is a forecasting game, nothing is bought or bet.
         </p>
       </section>
 
@@ -59,14 +62,14 @@ export default async function PlayPage() {
           <p className="muted">No graded rounds yet. Be the first name here.</p>
         ) : (
           <div className="table-wrap"><table className="holdings">
-            <thead><tr><th>#</th><th>Player</th><th>Correct</th><th>Rounds</th><th>vs SolBuddy (W-T-L)</th></tr></thead>
+            <thead><tr><th>#</th><th>Player</th><th>Correct</th><th>Graded rounds</th><th>vs SolBuddy (W-T-L)</th></tr></thead>
             <tbody>
               {board.leaderboard.slice(0, 20).map((p, i) => (
                 <tr key={p.wallet}>
-                  <td>{i + 1}</td>
+                  <td>{isRanked(p) ? i + 1 : <span className="muted small" title={`Ranked after ${MIN_RANKED_ROUNDS} graded rounds`}>new</span>}</td>
                   <td><code>{short(p.wallet)}</code></td>
                   <td>{p.correct}/{p.counted}</td>
-                  <td>{p.rounds}</td>
+                  <td>{p.graded ?? 0}{p.rounds > (p.graded ?? 0) ? <span className="muted small"> (+{p.rounds - (p.graded ?? 0)} pending)</span> : null}</td>
                   <td>{p.wins}-{p.ties}-{p.losses}</td>
                 </tr>
               ))}
@@ -79,7 +82,7 @@ export default async function PlayPage() {
         <section className="card">
           <h2>Recent rounds</h2>
           <div className="table-wrap"><table className="holdings">
-            <thead><tr><th>Round</th><th>Players</th><th>SolBuddy</th><th>Picks on Solana</th></tr></thead>
+            <thead><tr><th>Round</th><th>Players</th><th title="SolBuddy on the 24h from the first full hour after the round">SolBuddy</th><th>Picks on Solana</th></tr></thead>
             <tbody>
               {board.rounds.map((r) => (
                 <tr key={r.round}>

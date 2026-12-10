@@ -46,6 +46,21 @@ export async function tryLock(key: string, ttlSeconds: number): Promise<boolean>
   return true;
 }
 
+/** Increment a counter that expires by itself (the TTL is set when it is created). Returns the new value. */
+const memCounters = new Map<string, { n: number; until: number }>();
+export async function incrWithTtl(key: string, ttlSeconds: number): Promise<number> {
+  if (hasPersistentStore()) {
+    const n = Number(await redis(["INCR", key]));
+    if (n === 1) await redis(["EXPIRE", key, ttlSeconds]);
+    return n;
+  }
+  const now = Date.now();
+  const c = memCounters.get(key);
+  const next = c && c.until > now ? { n: c.n + 1, until: c.until } : { n: 1, until: now + ttlSeconds * 1000 };
+  memCounters.set(key, next);
+  return next.n;
+}
+
 export async function hdel(key: string, field: string) {
   if (hasPersistentStore()) return redis(["HDEL", key, field]);
   mem.get(key)?.delete(field);

@@ -41,14 +41,14 @@ export type Call = {
   score: number;
   verdict: Verdict;
   reasons: string[];
-  /** Where the token came from: CoinGecko new_pools (default) or trending_pools. Not part of the hashed text. */
+  /** Where the token came from: CoinGecko new_pools (default) or trending_pools. Hashed from batch text v3 on. */
   source?: "new" | "trending";
 };
 
 export type Batch = {
   id: string; // hour of the batch, e.g. "2026-12-10T17"
-  /** Canonical text format. Missing = 1 (first batches); new batches use 2. */
-  v?: 1 | 2;
+  /** Canonical text format. Missing = 1 (first batches); then 2; new batches use 3. */
+  v?: 1 | 2 | 3;
   at: number;
   calls: Call[];
   /** sha256 (hex) of canonicalBatch(calls). Committed on Solana in a memo. */
@@ -106,20 +106,25 @@ export function buildCall(input: CallInput, at: number): Call | null {
   };
 }
 
-export const CANONICAL_VERSION = 2 as const;
+export const CANONICAL_VERSION = 3 as const;
 
 /**
  * Deterministic text of a batch: the exact bytes that are hashed and committed. Anyone can recompute it.
- * v2 (current): first line "solbuddy-calls-v2", then the batch id, then one row per call,
- * "mint|pool|at|priceUsd|score|verdict", rows sorted by mint in plain code-point (byte) order, joined with "\n",
- * no trailing newline. Numbers use JavaScript's default number-to-string. v1 (the first batches) sorted rows with
- * localeCompare; it is kept only so those batches still verify.
+ * v3 (current): first line "solbuddy-calls-v3", then the batch id, then one row per call,
+ * "mint|pool|at|priceUsd|score|verdict|source|liquidityUsd" (source "new" or "trending", liquidity "" when unknown),
+ * rows sorted by mint in plain code-point (byte) order, joined with "\n", no trailing newline. Numbers use
+ * JavaScript's default number-to-string. Source and liquidity are hashed because they decide which 5 tokens make the
+ * Beat the Bot round. v2 had only the first six fields; v1 (the first batches) also sorted rows with localeCompare.
+ * Both are kept only so those batches still verify.
  */
-export function canonicalBatch(id: string, calls: Call[], v: 1 | 2 = CANONICAL_VERSION): string {
+export function canonicalBatch(id: string, calls: Call[], v: 1 | 2 | 3 = CANONICAL_VERSION): string {
   const cmp = v === 1
     ? (a: Call, b: Call) => a.mint.localeCompare(b.mint)
     : (a: Call, b: Call) => (a.mint < b.mint ? -1 : a.mint > b.mint ? 1 : 0);
-  const rows = [...calls].sort(cmp).map((c) => [c.mint, c.pool, c.at, c.priceUsd, c.score, c.verdict].join("|"));
+  const rows = [...calls].sort(cmp).map((c) => {
+    const base = [c.mint, c.pool, c.at, c.priceUsd, c.score, c.verdict];
+    return (v >= 3 ? [...base, c.source ?? "new", c.liquidityUsd ?? ""] : base).join("|");
+  });
   return [`solbuddy-calls-v${v}`, id, ...rows].join("\n");
 }
 

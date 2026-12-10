@@ -1,15 +1,31 @@
 // Beat the Bot: pure game logic (no network, no node APIs), shared by the server and the browser.
-// Every hour the newest committed batch becomes a round. Players predict, for 5 of its tokens, whether each one loses
-// 70%+ within 24 hours (C = crash) or not (S = survive), and sign their picks with their wallet. SolBuddy's own pick is
-// its committed verdict: high-risk means crash. 24 hours later both are graded from the same CoinGecko outcomes.
-import type { Batch, Call, Outcome } from "./calls-core.ts";
+// Every hour the newest committed batch becomes a round. Players predict, for up to 5 of its tokens, whether each one
+// loses 70%+ (C = crash) or not (S = survive), and sign their picks with their wallet. SolBuddy's own pick is its
+// committed verdict: high-risk means crash.
+// Fairness: a player who picks later has seen more price action than SolBuddy had. So each entry is graded on the 24
+// hours that start at the first full hour after it was signed (its "start"), and SolBuddy's pick is graded on that
+// same window for that player. Nobody is graded on a price move they could already see.
+import { gradeCall, type Batch, type Call, type Ohlcv, type Outcome } from "./calls-core.ts";
 
 export const ROUND_SIZE = 5;
+/** A round needs at least this many eligible tokens, otherwise that hour has no round. */
+export const MIN_ROUND_SIZE = 3;
+export const MAX_TRENDING_IN_ROUND = 2;
+export const TRADABLE_MIN_LIQUIDITY = 5_000;
 /** Picks for a round are accepted for this long after its calls were made. */
 export const PICK_WINDOW_HOURS = 2;
+/** Leaderboard ranks only players with at least this many graded rounds (one lucky round, or many wallets, is not skill). */
+export const MIN_RANKED_ROUNDS = 3;
 
 export type Guess = "C" | "S";
-export type Entry = { wallet: string; picks: Record<string, Guess>; sig: string; at: number };
+/** v2 entries sign their grading start; v1 entries (first rounds) did not and start at the next hour after `at`. */
+export type Entry = { wallet: string; picks: Record<string, Guess>; sig: string; at: number; start?: number; v?: 1 | 2 };
+
+/** The first full UTC hour strictly after t (unix seconds). */
+export const nextHour = (t: number) => Math.floor(t / 3600) * 3600 + 3600;
+export const entryStart = (e: Pick<Entry, "at" | "start">) => e.start ?? nextHour(e.at);
+/** "2026-12-10T20:00Z" */
+export const hourLabel = (t: number) => `${new Date(t * 1000).toISOString().slice(0, 13)}:00Z`;
 
 /** FNV-1a, so the round's tokens are a fixed, reproducible choice that nobody (us included) picks by hand. */
 function rank(s: string): number {
@@ -21,35 +37,42 @@ function rank(s: string): number {
   return h;
 }
 
-/** The 5 tokens of a round: up to 2 established (trending) tokens, the rest new ones that can actually trade. */
+/**
+ * The tokens of a round: up to 2 established (trending) tokens, the rest new tokens that can actually trade (a pool
+ * with at least $5K liquidity). Never anything else: with fewer than 3 such tokens the hour has no round ([]).
+ * Uses only fields the batch hash covers from batch text v3 on (mint, source, liquidity), so the chain proves the set.
+ */
 export function roundCalls(batch: Pick<Batch, "id" | "calls">): Call[] {
-  const ordered = [...batch.calls].sort((a, b) => rank(batch.id + a.mint) - rank(batch.id + b.mint));
-  const tradable = (c: Call) => (c.liquidityUsd ?? 0) >= 5_000;
-  const out: Call[] = [];
-  const add = (list: Call[], max: number) => {
-    for (const c of list) {
-      if (out.length >= ROUND_SIZE || max <= 0) break;
-      if (out.includes(c)) continue;
-      out.push(c);
-      max--;
-    }
-  };
-  add(ordered.filter((c) => c.source === "trending"), 2);
-  add(ordered.filter((c) => c.source !== "trending" && tradable(c)), ROUND_SIZE);
-  add(ordered, ROUND_SIZE);
-  return out;
+  const ordered = [...batch.calls].sort((a, b) => rank(batch.id + a.mint) - rank(batch.id + b.mint) || (a.mint < b.mint ? -1 : 1));
+  const trending = ordered.filter((c) => c.source === "trending").slice(0, MAX_TRENDING_IN_ROUND);
+  const fresh = ordered.filter((c) => c.source !== "trending" && (c.liquidityUsd ?? 0) >= TRADABLE_MIN_LIQUIDITY);
+  const out = [...trending, ...fresh].slice(0, ROUND_SIZE);
+  return out.length >= MIN_ROUND_SIZE ? out : [];
 }
 
-/** The exact text a player signs. */
-export function pickMessage(round: string, wallet: string, mints: string[], picks: Record<string, Guess>): string {
+/** The exact text a player signs. v2 includes the hour grading starts from, so the server can't move it later. */
+export function pickMessage(round: string, wallet: string, mints: string[], picks: Record<string, Guess>, start?: number): string {
+  if (start == null) {
+    return [
+      "SolBuddy Beat the Bot v1",
+      `round=${round}`,
+      `wallet=${wallet}`,
+      ...mints.map((m) => `${m}:${picks[m]}`),
+      "C = loses 70% or more within 24h, S = does not.",
+    ].join("\n");
+  }
   return [
-    "SolBuddy Beat the Bot v1",
+    "SolBuddy Beat the Bot v2",
     `round=${round}`,
     `wallet=${wallet}`,
+    `graded_from=${hourLabel(start)}`,
     ...mints.map((m) => `${m}:${picks[m]}`),
-    "C = loses 70% or more within 24h, S = does not.",
+    "C = loses 70% or more in the 24h from graded_from, S = does not.",
   ].join("\n");
 }
+
+/** Start hours a submission at server time `now` may sign: the next full hour, or the one after (client clock ahead). */
+export const validStart = (start: number, now: number) => start === nextHour(now) || start === nextHour(now) + 3600;
 
 export const botPick = (c: Pick<Call, "verdict">): Guess => (c.verdict === "high-risk" ? "C" : "S");
 
@@ -70,17 +93,36 @@ export function scorePicks(mints: string[], picks: Record<string, Guess>, outcom
   return s;
 }
 
-/** Text committed on Solana once a round closes: every entry, sorted by wallet in byte order. */
-export function canonicalRound(round: string, entries: Entry[]): string {
+/**
+ * Text committed on Solana once a round closes: every entry, sorted by wallet in byte order.
+ * v2: "solbuddy-picks-v2", round id, then "wallet|start|mint:G,mint:G,…|signature" (start = unix seconds of the hour
+ * grading starts). v1 (first rounds) had no start field.
+ */
+export function canonicalRound(round: string, entries: Entry[], v: 1 | 2 = 2): string {
   const rows = [...entries]
     .sort((a, b) => (a.wallet < b.wallet ? -1 : a.wallet > b.wallet ? 1 : 0))
-    .map((e) => `${e.wallet}|${Object.keys(e.picks).sort().map((m) => `${m}:${e.picks[m]}`).join(",")}|${e.sig}`);
-  return ["solbuddy-picks-v1", round, ...rows].join("\n");
+    .map((e) => {
+      const picks = Object.keys(e.picks).sort().map((m) => `${m}:${e.picks[m]}`).join(",");
+      return v === 1 ? `${e.wallet}|${picks}|${e.sig}` : `${e.wallet}|${entryStart(e)}|${picks}|${e.sig}`;
+    });
+  return [`solbuddy-picks-v${v}`, round, ...rows].join("\n");
 }
 
-export type PlayerStats = { wallet: string; rounds: number; correct: number; counted: number; wins: number; ties: number; losses: number };
+/**
+ * Grade one token for one grading window: the price at `start` (last hourly close at or before it, or the call price if
+ * nobody traded since the call) against the close 24 hours later. Same rule as Proof-of-Call: crashed = ≤ 30%.
+ */
+export function windowOutcome(call: Call, candles: Ohlcv[], round: string, start: number, now: number): Outcome {
+  const before = candles.filter((c) => c[0] + 3600 <= start && c[0] + 3600 > call.at).sort((a, b) => a[0] - b[0]);
+  const p0 = before.length ? before[before.length - 1][4] : call.priceUsd;
+  return gradeCall({ ...call, at: start, priceUsd: p0 }, candles, round, now);
+}
 
-/** Leaderboard: most correct calls first, then the best record against the bot. */
+export type PlayerStats = { wallet: string; rounds: number; graded: number; correct: number; counted: number; wins: number; ties: number; losses: number };
+
+export const isRanked = (p: Pick<PlayerStats, "graded">) => p.graded >= MIN_RANKED_ROUNDS;
+
+/** Leaderboard: ranked players (3+ graded rounds) first; then most correct calls, then the best record against the bot. */
 export function rankPlayers(stats: PlayerStats[]): PlayerStats[] {
-  return [...stats].sort((a, b) => b.correct - a.correct || b.wins - a.wins || a.counted - b.counted || (a.wallet < b.wallet ? -1 : 1));
+  return [...stats].sort((a, b) => Number(isRanked(b)) - Number(isRanked(a)) || b.correct - a.correct || b.wins - a.wins || a.counted - b.counted || (a.wallet < b.wallet ? -1 : 1));
 }
