@@ -86,31 +86,38 @@ export function scoreToken(input: ScoreInput): { score: number; verdict: Verdict
       id: "age",
       title: "Has been trading for a while",
       value: d == null ? "n/a" : d < 1 ? `${Math.max(1, Math.round(d * 24))} hours` : `${Math.round(d)} days`,
-      status: d == null ? "unknown" : d < 1 ? "bad" : d < 7 ? "warn" : "ok",
+      status: d == null ? "unknown" : d < 3 ? "bad" : d < 14 ? "warn" : "ok",
       explain:
         d == null
           ? "We could not tell when trading started."
-          : d < 1
-            ? "This token started trading less than a day ago. Most scams happen in the first hours."
-            : d < 7
-              ? "This token is less than a week old. New tokens are very risky."
-              : "This token has been trading for over a week.",
+          : d < 3
+            ? "This token started trading only a few days ago. Most scams and crashes happen in the first days."
+            : d < 14
+              ? "This token is less than two weeks old. New tokens are very risky."
+              : "This token has been trading for a while.",
     });
   }
 
-  // 3. Holder concentration.
+  // 3. Holder concentration. For long-established, deeply liquid tokens big holders are usually
+  // treasuries, vesting contracts and exchanges, so we soften the penalty.
   {
     const p = input.top10HolderPct;
+    const age = ageDays(input.oldestPoolCreatedAt, now);
+    const established = (age ?? 0) > 180 && (input.liquidityUsd ?? 0) > 1_000_000;
     checks.push({
       id: "holders",
       title: "Not owned by a few wallets",
       value: p == null ? "n/a" : `Top 10 own ${p.toFixed(1)}%`,
-      status: input.isStablecoinOrMajor ? (p == null ? "unknown" : "ok") : p == null ? "unknown" : p > 50 ? "bad" : p > 30 ? "warn" : "ok",
+      status: input.isStablecoinOrMajor
+        ? p == null ? "unknown" : "ok"
+        : p == null ? "unknown" : p > 50 ? (established ? "warn" : "bad") : p > 30 ? "warn" : "ok",
       explain:
         p == null
           ? "Holder data is not available for this token yet."
           : p > 50 && !input.isStablecoinOrMajor
-            ? "Ten wallets own more than half of all tokens. If they sell, the price can collapse."
+            ? established
+              ? "Ten wallets own more than half of all tokens. For an older token these are often the team treasury, locked vesting or exchanges, but a big sale would still hurt the price."
+              : "Ten wallets own more than half of all tokens. If they sell, the price can collapse."
             : p > 30 && !input.isStablecoinOrMajor
               ? "A small group of wallets owns a big share. Watch out for large sell-offs."
               : "Ownership is reasonably spread out." +
