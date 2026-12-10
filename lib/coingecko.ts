@@ -255,6 +255,20 @@ export async function searchSolanaPools(query: string): Promise<Pool[]> {
   return r.data.map(toPool);
 }
 
+/**
+ * Newest Solana pools (created in the last 48h), 20 per page, with their base tokens:
+ * /onchain/networks/solana/new_pools?include=base_token&page=N
+ */
+export async function getNewSolanaPools(page = 1): Promise<{ pools: Pool[]; tokens: Map<string, { address: string; name: string; symbol: string; image_url: string | null }> }> {
+  const r = await cg<{ data: JsonApiItem<any>[]; included?: JsonApiItem<any>[] }>(
+    `/onchain/networks/solana/new_pools?include=base_token&page=${Math.max(1, Math.min(10, Math.floor(page)))}`,
+    0,
+  );
+  const tokens = new Map<string, any>();
+  for (const t of r.included ?? []) if (t.type === "token") tokens.set(t.id, t.attributes);
+  return { pools: r.data.map(toPool), tokens };
+}
+
 export function tokenIdToAddress(id: string): string {
   return id.replace(/^solana_/, "");
 }

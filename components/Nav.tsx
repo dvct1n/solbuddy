@@ -11,9 +11,10 @@ const WalletMultiButton = dynamic(
 
 const LINKS: { href: string; label: string; short: string; icon: IconName; badge?: "HOT" | "NEW" }[] = [
   { href: "/", label: "Check a token", short: "Check", icon: "shield" },
-  { href: "/wallet", label: "My week", short: "My week", icon: "chart", badge: "NEW" },
+  { href: "/wallet", label: "My week", short: "My week", icon: "chart" },
   { href: "/piggy", label: "Piggy bank", short: "Piggy", icon: "piggy" },
-  { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind", badge: "HOT" },
+  { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind" },
+  { href: "/calls", label: "Track record", short: "Record", icon: "ok", badge: "NEW" },
 ];
 
 export default function Nav() {

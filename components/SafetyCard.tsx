@@ -32,6 +32,12 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
         </div>
       </div>
       <p className="headline">{r.headline}</p>
+      {r.rugOdds && (
+        <p className="rug-odds" role="note">
+          <b>{Math.round(r.rugOdds.crashRate * 10)} out of 10</b> new tokens with a score like this ({r.rugOdds.bucket}) lost 70% or more
+          within 24 hours, in SolBuddy&apos;s own {r.rugOdds.graded} graded calls. <a href="/calls">See the receipts</a>
+        </p>
+      )}
 
       <div className="stats">
         <div><span>Price</span><b>{fmtUsd(r.priceUsd)}</b></div>

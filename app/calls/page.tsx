@@ -1,0 +1,147 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import Attribution from "@/components/Attribution";
+import Icon from "@/components/Icon";
+import VerifyBatch from "@/components/VerifyBatch";
+import { getPublicRecord } from "@/lib/calls";
+import { BUCKETS, CRASH_RATIO, OUTCOME_HOURS, type Tally } from "@/lib/calls-core";
+
+export const dynamic = "force-dynamic"; // one Redis read per view; always shows the latest receipts
+
+export const metadata: Metadata = {
+  title: "SolBuddy track record: every call, with receipts on Solana",
+  description: "Every hour SolBuddy scores brand-new Solana tokens, commits the calls on Solana, and grades them 24 hours later. Data provided by CoinGecko.",
+};
+
+const pct = (x: number | null | undefined) => (x == null ? "n/a" : `${(x * 100).toFixed(0)}%`);
+const fmt = (t: number) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
+const signed = (x: number | null) => (x == null ? "n/a" : `${x >= 0 ? "+" : ""}${x.toFixed(0)}%`);
+
+function Rate({ t, label }: { t: Tally; label: string }) {
+  return (
+    <div>
+      <span>{label}</span>
+      <b>{t.graded ? pct(t.crashRate) : "n/a"}</b>
+      <span className="small">{t.graded ? `${t.crashed} of ${t.graded} crashed` : "no graded calls yet"}</span>
+    </div>
+  );
+}
+
+export default async function CallsPage() {
+  const rec = await getPublicRecord();
+  const b = rec?.board;
+  return (
+    <>
+      <section className="hero">
+        <span className="eyebrow"><Icon name="ok" size={16} /> Proof-of-Call</span>
+        <h1>Our track record. With receipts.</h1>
+        <p>
+          Every hour SolBuddy scores the newest Solana tokens on CoinGecko, then writes a fingerprint of those calls on Solana
+          before anyone knows how they end. {OUTCOME_HOURS} hours later we check the price. Nothing can be edited after the fact,
+          not even by us.
+        </p>
+      </section>
+
+      {!b || !b.calls ? (
+        <section className="card"><p>The first calls are being made. Check back in an hour; grades appear {OUTCOME_HOURS} hours after each call.</p></section>
+      ) : (
+        <>
+          <section className="card">
+            <h2>So far</h2>
+            <div className="stats big">
+              <div><span>Tokens called</span><b>{b.calls.toLocaleString()}</b></div>
+              <div><span>Graded after {OUTCOME_HOURS}h</span><b>{b.overall.graded.toLocaleString()}</b></div>
+              <div><span>Crashed −{Math.round((1 - CRASH_RATIO) * 100)}% or worse</span><b>{pct(b.overall.crashRate)}</b></div>
+              <div><span>Waiting for {OUTCOME_HOURS}h</span><b>{b.pending.toLocaleString()}</b></div>
+            </div>
+            <h3>Did the score mean anything?</h3>
+            <p className="muted small">Share of graded tokens that lost 70%+ within {OUTCOME_HOURS} hours, by the call we made when they were new.</p>
+            <div className="stats">
+              <Rate t={b.byVerdict["high-risk"]} label="Called high-risk" />
+              <Rate t={b.byVerdict["be-careful"]} label="Called be careful" />
+              <Rate t={b.byVerdict["looks-ok"]} label="Called looks OK" />
+            </div>
+            <div className="stats">
+              {BUCKETS.map((k) => <Rate key={k.id} t={b.byBucket[k.id]} label={`Score ${k.id}`} />)}
+            </div>
+            <p className="muted small">
+              Window: {b.firstAt ? fmt(b.firstAt) : "n/a"} to {b.lastAt ? fmt(b.lastAt) : "n/a"}. Tokens nobody traded after the call are
+              not counted as crashed or survived. Every brand-new token is under 3 days old, so none can be called &quot;looks OK&quot; by our rules.
+            </p>
+          </section>
+
+          {rec.calledIt.length > 0 && (
+            <section className="card">
+              <h2>Called it</h2>
+              <p className="muted small">Tokens we called high-risk at launch that then crashed. Each one is in a batch committed on Solana before the crash.</p>
+              <div className="table-wrap"><table className="holdings">
+                <thead><tr><th>Token</th><th>Called</th><th>Score</th><th>{OUTCOME_HOURS}h later</th><th>Why</th></tr></thead>
+                <tbody>
+                  {rec.calledIt.map((c) => (
+                    <tr key={c.batch + c.mint}>
+                      <td><Link href={`/?token=${c.mint}`}>{c.symbol}</Link></td>
+                      <td>{fmt(c.at)}</td>
+                      <td>{c.score}</td>
+                      <td className="down">{signed(c.outcome.changePct)}</td>
+                      <td className="small">{c.reasons.slice(0, 3).join(", ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </section>
+          )}
+
+          <section className="card">
+            <h2>Latest graded calls</h2>
+            <div className="table-wrap"><table className="holdings">
+              <thead><tr><th>Token</th><th>Call</th><th>Score</th><th>{OUTCOME_HOURS}h later</th><th>Result</th></tr></thead>
+              <tbody>
+                {rec.recent.map((c) => (
+                  <tr key={c.batch + c.mint}>
+                    <td><Link href={`/?token=${c.mint}`}>{c.symbol}</Link></td>
+                    <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
+                    <td>{c.score}</td>
+                    <td className={(c.outcome.changePct ?? 0) < 0 ? "down" : "up"}>{signed(c.outcome.changePct)}</td>
+                    <td>{c.outcome.result === "crashed" ? "Crashed" : c.outcome.result === "survived" ? "Survived" : "No trades"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          </section>
+
+          <section className="card">
+            <h2>Receipts on Solana</h2>
+            <p className="muted small">
+              Each batch is hashed (sha256) and the hash is written in a Solana memo. &quot;Verify hash&quot; downloads the batch and recomputes
+              the hash in your browser; compare it with the memo on Solscan.
+            </p>
+            <div className="table-wrap"><table className="holdings">
+              <thead><tr><th>Batch (UTC hour)</th><th>Calls</th><th>sha256</th><th>Receipt</th><th /></tr></thead>
+              <tbody>
+                {rec.batches.slice(0, 48).map((x) => (
+                  <tr key={x.id}>
+                    <td><a href={`/api/calls?batch=${x.id}`}>{x.id}:00</a></td>
+                    <td>{x.calls}</td>
+                    <td><code>{short(x.hash)}</code></td>
+                    <td>{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}`} target="_blank" rel="noreferrer">{short(x.receipt.signature)} <Icon name="external" size={12} /></a> : "not committed"}</td>
+                    <td><VerifyBatch id={x.id} hash={x.hash} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          </section>
+        </>
+      )}
+      <section className="card">
+        <h2>How it works</h2>
+        <ol className="small">
+          <li>Every hour: the newest Solana pools from CoinGecko&apos;s <code>new_pools</code> feed (up to 40 new tokens), each scored with the same rules as the token check, using CoinGecko token info (mint/freeze authority, honeypot, holders, developer share).</li>
+          <li>The batch is stored and its sha256 is written on Solana mainnet in a memo, signed by SolBuddy&apos;s receipt wallet.</li>
+          <li>{OUTCOME_HOURS} hours later: the price at exactly call time + {OUTCOME_HOURS}h is read from the pool&apos;s hourly CoinGecko candles. A drop of 70% or more counts as crashed.</li>
+        </ol>
+        <Attribution />
+      </section>
+    </>
+  );
+}

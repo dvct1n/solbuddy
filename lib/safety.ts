@@ -2,6 +2,7 @@ import "server-only";
 import { findListedSolanaMint, getPoolOhlcv, getTokenInfo, getTokenMarket, searchSolanaPools, tokenIdToAddress, type Pool, type TokenInfo, type TokenMarket } from "./coingecko";
 import { scoreToken, verdictHeadline, type Check, type Verdict } from "./scoring";
 import { MAJORS, SOL_MINT, USDC_MINT, isLikelyMint } from "./constants";
+import { rugOdds } from "./calls";
 
 export type SafetyReport = {
   address: string;
@@ -21,6 +22,8 @@ export type SafetyReport = {
   verdict: Verdict;
   headline: string;
   checks: Check[];
+  /** For brand-new tokens: how often new tokens with a similar score crashed within 24h in SolBuddy's own graded calls. */
+  rugOdds: { bucket: string; crashed: number; graded: number; crashRate: number } | null;
   fetchedAt: string;
   source: "CoinGecko";
 };
@@ -112,6 +115,9 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
     launchpadCompleted: info.launchpad_details ? info.launchpad_details.completed : undefined,
     isStablecoinOrMajor: isMajor,
   });
+  // Only brand-new tokens are comparable with Proof-of-Call's population (tokens scored in their first hours).
+  const isNew = checks.find((c) => c.id === "age")?.status === "bad";
+  const odds = isNew ? await rugOdds(score).catch(() => null) : null;
 
   return {
     address: mint,
@@ -131,6 +137,7 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
     verdict,
     headline: verdictHeadline(verdict, t.symbol ?? info.symbol, unverified),
     checks,
+    rugOdds: odds,
     fetchedAt: new Date().toISOString(),
     source: "CoinGecko",
   };

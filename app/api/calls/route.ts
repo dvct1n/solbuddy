@@ -1,0 +1,20 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getBatch, getPublicRecord } from "@/lib/calls";
+import { canonicalBatch } from "@/lib/calls-core";
+
+export const dynamic = "force-dynamic";
+
+// Public track record. ?batch=<id> returns one batch; add &format=text for the exact bytes that were hashed.
+export async function GET(req: NextRequest) {
+  const id = req.nextUrl.searchParams.get("batch");
+  if (id) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(id)) return NextResponse.json({ error: "bad batch id" }, { status: 400 });
+    const b = await getBatch(id);
+    if (!b) return NextResponse.json({ error: "not found" }, { status: 404 });
+    if (req.nextUrl.searchParams.get("format") === "text") {
+      return new Response(canonicalBatch(b.id, b.calls), { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    return NextResponse.json(b);
+  }
+  return NextResponse.json(await getPublicRecord(), { headers: { "cache-control": "public, s-maxage=120" } });
+}
