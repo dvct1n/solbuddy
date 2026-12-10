@@ -2,7 +2,7 @@ import "server-only";
 import { findListedSolanaMint, getPoolOhlcv, getTokenInfo, getTokenMarket, searchSolanaPools, tokenIdToAddress, type Pool, type TokenInfo, type TokenMarket } from "./coingecko";
 import { scoreToken, verdictHeadline, type Check, type Verdict } from "./scoring";
 import { MAJORS, SOL_MINT, USDC_MINT, isLikelyMint } from "./constants";
-import { rugOdds } from "./calls";
+import { rugOdds, type RugOdds } from "./calls";
 
 export type SafetyReport = {
   address: string;
@@ -23,7 +23,7 @@ export type SafetyReport = {
   headline: string;
   checks: Check[];
   /** For brand-new tokens: how often new tokens with a similar score crashed within 24h in SolBuddy's own graded calls. */
-  rugOdds: { bucket: string; crashed: number; graded: number; crashRate: number } | null;
+  rugOdds: RugOdds | null;
   fetchedAt: string;
   source: "CoinGecko";
 };

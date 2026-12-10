@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { calibrate, canonicalModel, crashProbability, MIN_CALIBRATION_SAMPLES, type Sample } from "../lib/calls-core.ts";
 import { buildCall, canonicalBatch, gradeCall, scoreboard, dueForGrading, needsReceipt, batchId, memoText, memoHash, type Batch, type CallInput, type Ohlcv, type Outcome } from "../lib/calls-core.ts";
 
 const H = 3600;
@@ -116,4 +117,33 @@ test("grading queue: calls that keep failing go last, so they can't starve the r
   const board = scoreboard([old], new Map([[`${old.id}:${a.mint}`, noData]]));
   assert.equal(board.pending, 0);
   assert.equal(board.overall.graded + board.overall.noTrades, 0);
+});
+
+// ---- Self-calibrating score ----
+
+function synth(n: number, seed = 1): Sample[] {
+  let x = seed;
+  const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+  return Array.from({ length: n }, (_, i) => {
+    const score = Math.floor(rnd() * 101);
+    const pTrue = score < 30 ? 0.8 : score < 60 ? 0.4 : 0.08; // low scores really crash more
+    return { score, crashed: rnd() < pTrue, at: i };
+  });
+}
+
+test("calibration: needs enough graded calls, then is monotonic and beats the base rate out of sample", () => {
+  assert.equal(calibrate(synth(MIN_CALIBRATION_SAMPLES - 1)), null);
+  const cal = calibrate(synth(600))!;
+  for (let i = 1; i < cal.bins.length; i++) assert.ok(cal.bins[i].p <= cal.bins[i - 1].p + 1e-12, "never higher for a better score");
+  assert.ok(crashProbability(cal, 5).p > 0.6 && crashProbability(cal, 95).p < 0.2);
+  assert.ok(cal.holdout && cal.holdout.skill > 0.2, `skill ${cal.holdout?.skill}`);
+  assert.match(canonicalModel(cal), /^solbuddy-model-v1\ngraded=600\n0-9\|/);
+});
+
+test("calibration: a score that carries no signal shows no skill", () => {
+  let x = 7;
+  const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
+  const noise = Array.from({ length: 600 }, (_, i) => ({ score: Math.floor(rnd() * 101), crashed: rnd() < 0.5, at: i }));
+  const cal = calibrate(noise)!;
+  assert.ok(cal.holdout!.skill < 0.05, `skill ${cal.holdout!.skill}`);
 });

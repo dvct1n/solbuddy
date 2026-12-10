@@ -4,7 +4,7 @@ import Attribution from "@/components/Attribution";
 import Icon from "@/components/Icon";
 import VerifyBatch from "@/components/VerifyBatch";
 import { getPublicRecord } from "@/lib/calls";
-import { BUCKETS, CRASH_RATIO, OUTCOME_HOURS, type Tally } from "@/lib/calls-core";
+import { BUCKETS, CRASH_RATIO, MIN_CALIBRATION_SAMPLES, OUTCOME_HOURS, type Tally } from "@/lib/calls-core";
 
 export const dynamic = "force-dynamic"; // one Redis read per view; always shows the latest receipts
 
@@ -67,8 +67,59 @@ export default async function CallsPage() {
             </div>
             <p className="muted small">
               Window: {b.firstAt ? fmt(b.firstAt) : "n/a"} to {b.lastAt ? fmt(b.lastAt) : "n/a"}. Tokens nobody traded after the call are
-              not counted as crashed or survived. Every brand-new token is under 3 days old, so none can be called &quot;looks OK&quot; by our rules.
+              not counted as crashed or survived. Brand-new tokens are under 3 days old, so our rules never call them &quot;looks OK&quot;;
+              the &quot;looks OK&quot; calls come from the trending sample.
             </p>
+          </section>
+
+          <section className="card" id="model">
+            <h2>From score to probability</h2>
+            <p className="muted small">
+              SolBuddy learns how often tokens with each score really crashed, from the graded calls above, and turns the 0–100 score into a
+              crash probability (smoothed, and never higher for a better score). Every version of this model is hashed and written on Solana,
+              like the calls.
+            </p>
+            {!rec.calibration ? (
+              <p>Collecting data: the model starts at {MIN_CALIBRATION_SAMPLES} graded calls ({b.overall.graded.toLocaleString()} so far).</p>
+            ) : (
+              <>
+                <div className="cal-chart" role="img" aria-label="Crash probability by score range">
+                  {rec.calibration.bins.map((x) => (
+                    <div key={x.min} className="cal-col">
+                      <div className="cal-bar-wrap">
+                        <div className="cal-bar" style={{ height: `${Math.max(2, x.p * 100)}%` }} title={`Model: ${pct(x.p)}`} />
+                        {x.n > 0 && <div className="cal-obs" style={{ bottom: `${(x.crashed / x.n) * 100}%` }} title={`Observed: ${x.crashed}/${x.n}`} />}
+                      </div>
+                      <b>{pct(x.p)}</b>
+                      <span>{x.min}–{x.max}</span>
+                      <span className="small">n={x.n}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="small muted">Bars: model crash probability within {OUTCOME_HOURS}h, by score. Dots: what actually happened in that range.</p>
+                {rec.calibration.holdout ? (
+                  <p>
+                    Tested on calls it never saw: trained on the oldest {rec.calibration.holdout.train.toLocaleString()} graded calls, it predicted the newest{" "}
+                    {rec.calibration.holdout.test.toLocaleString()} with a Brier score of <b>{rec.calibration.holdout.brier.toFixed(3)}</b>, against{" "}
+                    {rec.calibration.holdout.brierBase.toFixed(3)} for always guessing the average.{" "}
+                    {rec.calibration.holdout.skill > 0
+                      ? <>That is <b>{(rec.calibration.holdout.skill * 100).toFixed(0)}% better</b> than guessing.</>
+                      : <>So far it is <b>not</b> better than guessing; we show this anyway.</>}
+                  </p>
+                ) : (
+                  <p className="muted small">The out-of-sample test needs a few more graded calls.</p>
+                )}
+                {rec.model ? (
+                  <p className="small">
+                    Committed model <code>{rec.model.hash.slice(0, 16)}…</code> ({rec.model.graded.toLocaleString()} graded calls, {fmt(rec.model.at)}):{" "}
+                    {rec.model.receipt ? <a href={`https://solscan.io/tx/${rec.model.receipt.signature}${rec.model.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">memo on Solana ↗</a> : "not on-chain"}
+                    {" · "}<a href={`/api/calls?model=${rec.model.hash}`}>exact text that was hashed</a>
+                  </p>
+                ) : (
+                  <p className="small muted">The first model version is committed on Solana at the next hourly run.</p>
+                )}
+              </>
+            )}
           </section>
 
           {rec.calledIt.length > 0 && (

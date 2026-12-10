@@ -107,6 +107,7 @@ export default async function Home() {
             <p>Plain-language token safety from live CoinGecko data, with a public track record: every hour we call the newest Solana tokens, commit the calls on Solana, and grade ourselves 24 hours later.</p>
           </div>
           <div className="hero-actions">
+            <Link href="/play" className="button secondary">Beat the Bot</Link>
             <Link href="/calls" className="button secondary">See our track record</Link>
             <a href="#check" className="button">Check a token</a>
           </div>

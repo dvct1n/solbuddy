@@ -66,7 +66,9 @@ export function digestMessage(d: Digest): { html: string; buttons: Button[][] } 
 export function safetyMessage(r: SafetyReport): { html: string; buttons: Button[][] } {
   const icon = r.verdict === "looks-ok" ? "🟢" : r.verdict === "be-careful" ? "🟡" : "🔴";
   const lines = [`${icon} <b>${esc(r.symbol)}</b> safety score: <b>${r.score}/100</b>`, esc(r.headline), ""];
-  if (r.rugOdds) lines.splice(2, 0, `🎲 ${Math.round(r.rugOdds.crashRate * 10)}/10 new tokens with a score like this crashed within 24h (${r.rugOdds.graded} graded calls, receipts: ${APP_URL}/calls)`);
+  if (r.rugOdds) lines.splice(2, 0, r.rugOdds.model
+    ? `🎲 ${Math.round(r.rugOdds.model.p * 100)}% chance to lose 70%+ within 24h (learned from ${r.rugOdds.model.graded} graded calls, receipts: ${APP_URL}/calls)`
+    : `🎲 ${Math.round(r.rugOdds.crashRate * 10)}/10 new tokens with a score like this crashed within 24h (${r.rugOdds.graded} graded calls, receipts: ${APP_URL}/calls)`);
   for (const c of r.checks) {
     const s = c.status === "ok" ? "✅" : c.status === "warn" ? "⚠️" : c.status === "bad" ? "❌" : "❔";
     lines.push(`${s} ${esc(c.title)}${c.value ? ` (${esc(c.value)})` : ""}`);

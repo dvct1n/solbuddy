@@ -254,3 +254,87 @@ export const RECEIPT_RETRY_HOURS = 2;
 export function needsReceipt(batches: Batch[], now: number): Batch[] {
   return batches.filter((b) => !isCommitted(b) && now - b.at < RECEIPT_RETRY_HOURS * 3600);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Self-calibrating score: turn the 0-100 score into a crash probability learned from SolBuddy's own graded calls.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type CalBin = { min: number; max: number; n: number; crashed: number; p: number };
+export type Calibration = {
+  /** Fitted crash probability per 10-point score range (monotonic: a higher score never gets a higher crash chance). */
+  bins: CalBin[];
+  graded: number;
+  /** Crash rate over all graded calls. */
+  base: number;
+  /**
+   * Out-of-sample check: fit on the oldest 70% of graded calls, predict the newest 30%. Brier score (lower is better)
+   * of the model vs. always predicting the training base rate; skill > 0 means the score beats that baseline.
+   */
+  holdout: { train: number; test: number; brier: number; brierBase: number; skill: number } | null;
+};
+export type Sample = { score: number; crashed: boolean; at: number };
+
+/** Calls need this many graded outcomes before SolBuddy shows a probability. */
+export const MIN_CALIBRATION_SAMPLES = 100;
+const PRIOR = 4; // pseudo-observations pulling a thin bin toward the overall rate
+
+const binOf = (score: number) => Math.min(9, Math.max(0, Math.floor(score / 10)));
+
+/** Graded samples (crashed or survived) from committed batches. no-trades / no-data are not outcomes. */
+export function samplesFrom(batches: Batch[], outcomes: Map<string, Outcome>): Sample[] {
+  const out: Sample[] = [];
+  for (const b of batches.filter(isCommitted)) for (const c of b.calls) {
+    const o = outcomes.get(`${b.id}:${c.mint}`);
+    if (o && (o.result === "crashed" || o.result === "survived")) out.push({ score: c.score, crashed: o.result === "crashed", at: c.at });
+  }
+  return out;
+}
+
+function fit(samples: Sample[]): { bins: CalBin[]; base: number } {
+  const base = samples.length ? samples.filter((s) => s.crashed).length / samples.length : 0;
+  const raw = Array.from({ length: 10 }, (_, i) => ({ min: i * 10, max: i === 9 ? 100 : i * 10 + 9, n: 0, crashed: 0, p: base }));
+  for (const s of samples) {
+    const b = raw[binOf(s.score)];
+    b.n++;
+    if (s.crashed) b.crashed++;
+  }
+  // Smoothed rates, then isotonic regression (pool adjacent violators) so p never rises with the score.
+  const blocks = raw.map((b, i) => ({ from: i, to: i, w: b.n + PRIOR, v: (b.crashed + PRIOR * base) / (b.n + PRIOR) }));
+  const stack: typeof blocks = [];
+  for (const blk of blocks) {
+    stack.push({ ...blk });
+    while (stack.length > 1 && stack[stack.length - 2].v < stack[stack.length - 1].v) {
+      const b2 = stack.pop()!, b1 = stack.pop()!;
+      stack.push({ from: b1.from, to: b2.to, w: b1.w + b2.w, v: (b1.v * b1.w + b2.v * b2.w) / (b1.w + b2.w) });
+    }
+  }
+  for (const blk of stack) for (let i = blk.from; i <= blk.to; i++) raw[i].p = blk.v;
+  return { bins: raw, base };
+}
+
+export function calibrate(samples: Sample[]): Calibration | null {
+  if (samples.length < MIN_CALIBRATION_SAMPLES) return null;
+  const { bins, base } = fit(samples);
+  let holdout: Calibration["holdout"] = null;
+  const sorted = [...samples].sort((a, b) => a.at - b.at);
+  const cut = Math.floor(sorted.length * 0.7);
+  const train = sorted.slice(0, cut), test = sorted.slice(cut);
+  if (train.length >= 70 && test.length >= 30) {
+    const m = fit(train);
+    const y = (s: Sample) => (s.crashed ? 1 : 0);
+    const brier = test.reduce((a, s) => a + (m.bins[binOf(s.score)].p - y(s)) ** 2, 0) / test.length;
+    const brierBase = test.reduce((a, s) => a + (m.base - y(s)) ** 2, 0) / test.length;
+    holdout = { train: train.length, test: test.length, brier, brierBase, skill: brierBase > 0 ? 1 - brier / brierBase : 0 };
+  }
+  return { bins, graded: samples.length, base, holdout };
+}
+
+export function crashProbability(cal: Calibration, score: number): { p: number; bin: CalBin } {
+  const bin = cal.bins[binOf(score)];
+  return { p: bin.p, bin };
+}
+
+/** Exact text hashed and committed on Solana for a model version. */
+export function canonicalModel(cal: Calibration): string {
+  return ["solbuddy-model-v1", `graded=${cal.graded}`, ...cal.bins.map((b) => `${b.min}-${b.max}|${b.n}|${b.crashed}|${b.p.toFixed(4)}`)].join("\n");
+}

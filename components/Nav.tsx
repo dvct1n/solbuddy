@@ -9,12 +9,13 @@ const WalletMultiButton = dynamic(
   { ssr: false },
 );
 
-const LINKS: { href: string; label: string; short: string; icon: IconName; badge?: "HOT" | "NEW" }[] = [
+const LINKS: { href: string; label: string; short: string; icon: IconName; badge?: "HOT" | "NEW"; desktopOnly?: boolean }[] = [
   { href: "/", label: "Check a token", short: "Check", icon: "shield" },
   { href: "/wallet", label: "My week", short: "My week", icon: "chart" },
   { href: "/piggy", label: "Piggy bank", short: "Piggy", icon: "piggy" },
-  { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind" },
-  { href: "/calls", label: "Track record", short: "Record", icon: "ok", badge: "NEW" },
+  { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind", desktopOnly: true },
+  { href: "/calls", label: "Track record", short: "Record", icon: "ok" },
+  { href: "/play", label: "Beat the Bot", short: "Play", icon: "target", badge: "NEW" },
 ];
 
 export default function Nav() {
@@ -36,7 +37,7 @@ export default function Nav() {
         <WalletMultiButton />
       </header>
       <nav className="tabbar" aria-label="Main">
-        {LINKS.map((l) => (
+        {LINKS.filter((l) => !l.desktopOnly).map((l) => (
           <Link key={l.href} href={l.href} className={path === l.href ? "active" : ""} aria-current={path === l.href ? "page" : undefined}>
             <Icon name={l.icon} size={22} />
             {l.short}

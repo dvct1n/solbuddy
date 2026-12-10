@@ -5,8 +5,8 @@ import { MAJORS } from "./constants";
 import { hget, hgetall, hset, hsetnx, tryLock } from "./store";
 import { receiptAddress, receiptCluster, writeMemo } from "./receipt";
 import {
-  CANONICAL_VERSION, OUTCOME_HOURS, batchId, bucketOf, buildCall, canonicalBatch, dueForGrading, gradeCall, isCommitted,
-  memoText, needsReceipt, scoreboard,
+  CANONICAL_VERSION, OUTCOME_HOURS, batchId, bucketOf, buildCall, calibrate, canonicalBatch, canonicalModel, crashProbability,
+  dueForGrading, gradeCall, isCommitted, memoText, needsReceipt, samplesFrom, scoreboard, type Calibration,
   type Batch, type Call, type Outcome, type Scoreboard,
 } from "./calls-core";
 
@@ -227,8 +227,45 @@ export type PublicRecord = {
   calledIt: GradedCall[];
   /** The wallet that signs every receipt memo, so anyone can list its transactions. */
   receiptWallet: { address: string; cluster: "mainnet" | "devnet" } | null;
+  /** Score -> crash probability, learned from the graded calls above. Null until there are enough of them. */
+  calibration?: Calibration | null;
+  /** The latest model version committed on Solana. */
+  model?: ModelVersion | null;
   updatedAt: number;
 };
+
+export type ModelVersion = { hash: string; at: number; graded: number; receipt: Batch["receipt"]; bins: Calibration["bins"] };
+const MODELS = "solbuddy:calls:models"; // hash -> { text, version }
+/** A new model version is committed at most this often (it changes a little with every graded hour). */
+const MODEL_EVERY_HOURS = 6;
+
+/** Commit the current calibration on Solana when it changed and the last version is old enough. */
+export async function commitModel(rec: PublicRecord, now = Math.floor(Date.now() / 1000)): Promise<ModelVersion | null> {
+  if (!rec.calibration) return null;
+  const text = canonicalModel(rec.calibration);
+  const hash = createHash("sha256").update(text).digest("hex");
+  const lastRaw = await hget(META, "model");
+  const last = lastRaw ? (JSON.parse(lastRaw) as ModelVersion) : null;
+  if (last && (last.hash === hash || now - last.at < MODEL_EVERY_HOURS * 3600)) return null;
+  let receipt: Batch["receipt"] = null;
+  try {
+    receipt = await writeMemo(`SolBuddy model ${new Date(now * 1000).toISOString().slice(0, 13)}Z graded=${rec.calibration.graded} sha256=${hash}`);
+  } catch (e) {
+    console.error("model receipt failed", e instanceof Error ? e.message : e);
+    return null; // try again next run; an uncommitted model is never shown as current
+  }
+  const v: ModelVersion = { hash, at: now, graded: rec.calibration.graded, receipt, bins: rec.calibration.bins };
+  await hset(MODELS, hash, JSON.stringify({ text, version: v }));
+  await hset(META, "model", JSON.stringify(v));
+  rec.model = v;
+  await hset(META, "record", JSON.stringify(rec));
+  return v;
+}
+
+export async function getModelText(hash: string): Promise<string | null> {
+  const v = await hget(MODELS, hash);
+  return v ? (JSON.parse(v).text as string) : null;
+}
 
 /** Recompute the scoreboard after a run and cache it, so token checks can show rug odds with one read. */
 export async function refreshBoard(): Promise<PublicRecord> {
@@ -249,6 +286,8 @@ export async function refreshBoard(): Promise<PublicRecord> {
       .slice(0, 12),
     calledIt: graded.filter((g) => g.verdict === "high-risk" && g.outcome.result === "crashed").slice(0, 12),
     receiptWallet: await receiptAddress().then((a) => (a ? { address: a, cluster: receiptCluster() } : null)),
+    calibration: calibrate(samplesFrom(batches, outcomes)),
+    model: await hget(META, "model").then((v) => (v ? (JSON.parse(v) as ModelVersion) : null)),
     updatedAt: Math.floor(Date.now() / 1000),
   };
   await hset(META, "record", JSON.stringify(rec));
@@ -260,10 +299,27 @@ export async function getPublicRecord(): Promise<PublicRecord | null> {
   return v ? (JSON.parse(v) as PublicRecord) : null;
 }
 
+export type RugOdds = {
+  bucket: string;
+  crashed: number;
+  graded: number;
+  crashRate: number;
+  /** Crash probability from the self-calibrating model (committed on Solana), when there is one. */
+  model?: { p: number; graded: number; hash: string; receipt: Batch["receipt"] } | null;
+};
+
 /** How often new tokens with this score crashed within 24h. Null until there is enough graded data. */
-export async function rugOdds(score: number): Promise<{ bucket: string; crashed: number; graded: number; crashRate: number } | null> {
+export async function rugOdds(score: number): Promise<RugOdds | null> {
   const rec = await getPublicRecord();
   if (!rec) return null;
+  // Prefer the calibrated model, and only the version that is committed on Solana.
+  if (rec.model?.receipt && rec.model.bins?.length) {
+    const { p, bin } = crashProbability({ bins: rec.model.bins } as Calibration, score);
+    return {
+      bucket: `${bin.min}-${bin.max}`, crashed: bin.crashed, graded: bin.n, crashRate: p,
+      model: { p, graded: rec.model.graded, hash: rec.model.hash, receipt: rec.model.receipt },
+    };
+  }
   const bucket = bucketOf(score);
   const t = rec.board.byBucket[bucket];
   if (!t || t.graded < 20 || t.crashRate == null) return null;

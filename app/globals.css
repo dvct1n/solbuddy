@@ -489,3 +489,37 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 }
 
 .src-tag { margin-left: 6px; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; color: var(--ice); background: rgba(191, 227, 255, 0.1); }
+
+/* Calibration chart on /calls */
+.cal-chart { display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; align-items: end; margin: 16px 0 8px; }
+.cal-col { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; color: var(--text-2); text-align: center; }
+.cal-col b { color: var(--text); font-size: 13px; }
+.cal-bar-wrap { position: relative; width: 100%; height: 160px; border-radius: 10px; background: rgba(191, 227, 255, 0.05); overflow: hidden; }
+.cal-bar { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 10px 10px 0 0; background: linear-gradient(180deg, #ff9b9b, #f87171 40%, #b94a6a); opacity: 0.85; }
+.cal-obs { position: absolute; left: 50%; width: 10px; height: 10px; margin: 0 0 -5px -5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(6, 10, 22, 0.8); }
+@media (max-width: 600px) { .cal-chart { gap: 3px; } .cal-col { font-size: 10px; } .cal-bar-wrap { height: 120px; } }
+
+/* ---------- Beat the Bot ---------- */
+.play-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.play-head > div { display: flex; flex-direction: column; }
+.play-timer { padding: 6px 14px; border-radius: var(--radius-pill); background: rgba(52, 211, 153, 0.12); color: var(--ok); font-weight: 700; font-size: 13px; }
+.play-timer.closed { background: rgba(248, 113, 113, 0.12); color: var(--bad); }
+.play-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.play-list li { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; align-items: center; padding: 14px 16px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--line); }
+.play-token { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.play-token a { color: var(--text); text-decoration: none; font-size: 17px; }
+.play-token .src-tag { align-self: flex-start; margin: 2px 0; }
+.play-choice { display: flex; gap: 6px; }
+.pick { min-height: 40px; padding: 0 16px; background: transparent; color: var(--text); border: 1px solid var(--line-2); }
+.pick:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.pick-C.on { background: var(--bad); border-color: var(--bad); color: #1a0606; }
+.pick-S.on { background: var(--ok); border-color: var(--ok); color: #03140d; }
+.pick:disabled { opacity: 1; }
+.pick:disabled:not(.on) { opacity: 0.35; }
+.play-bot { grid-column: 1 / -1; font-size: 13px; color: var(--text-2); }
+.play-bot.same b { color: var(--text); }
+.play-bot.diff b { color: var(--warn); }
+.play-done { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 16px; }
+.play-done p { margin: 0; }
+@media (max-width: 600px) { .play-list li { grid-template-columns: 1fr; } .play-choice .pick { flex: 1; } }
+#model { scroll-margin-top: 140px; }

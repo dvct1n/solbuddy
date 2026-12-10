@@ -43,6 +43,13 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M22 2 11 13" />
     </>
   ),
+  target: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5" />
+      <circle cx="12" cy="12" r="1" />
+    </>
+  ),
   ok: (
     <>
       <circle cx="12" cy="12" r="9" />
