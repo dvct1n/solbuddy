@@ -212,6 +212,10 @@ test("skip rules: real stablecoins and tokenized stocks only, never ordinary nam
   for (const [sym, name] of [["NEURO", "Neuro Agent"], ["EUREKA", "Eureka"], ["MUSDOG", "Musdog"], ["AMATEUR", "Amateur Hour"], ["STABLEX", "Stablex Cat"]])
     assert.equal(looksLikeStablecoin(sym, name, 1.0), false, sym);
   assert.equal(looksLikeStablecoin("USDC", "USD Coin", 5), false); // the price is part of the rule
+  assert.equal(looksLikeStablecoin("EURC", "EURC", 1.08), true); // euro stablecoins trade near one euro in dollars
+  assert.equal(looksLikeStablecoin("EURC", "Euro Coin", 1.17), true);
+  assert.equal(looksLikeStablecoin("EUREKA", "Eureka", 1.08), false);
+  assert.equal(looksLikeStablecoin("USDC", "USD Coin", 1.08), false);
   assert.equal(isTokenizedStock("Apple xStock AAPLx / USDC"), true);
   assert.equal(isTokenizedStock("Tesla (Ondo Tokenized Stock)"), true);
   assert.equal(isTokenizedStock("Tokenized Cat Coin"), false);
