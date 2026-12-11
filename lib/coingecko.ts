@@ -294,6 +294,27 @@ export async function getTopSolanaPools(page = 1): Promise<{ pools: Pool[]; toke
   return { pools: r.data.map(toPool), tokens };
 }
 
+/**
+ * Established Solana pools from the Megafilter (/onchain/pools/megafilter, paid plans): pools at least `minAgeHours`
+ * old with real liquidity, most-traded first (20 per page). Gives a much longer list of live, established tokens than
+ * trending + top-volume alone, so the hourly record keeps a mix of established tokens all day.
+ */
+export async function getEstablishedSolanaPools(page = 1, minAgeHours = 72, minLiquidityUsd = 50_000): Promise<{ pools: Pool[]; tokens: Map<string, { address: string; name: string; symbol: string; image_url: string | null }> }> {
+  const q = new URLSearchParams({
+    networks: "solana",
+    include: "base_token,dex",
+    sort: "h24_tx_count_desc",
+    pool_created_hour_min: String(minAgeHours),
+    reserve_in_usd_min: String(minLiquidityUsd),
+    fdv_usd_max: "2000000000",
+    page: String(Math.max(1, Math.min(10, Math.floor(page)))),
+  });
+  const r = await cg<{ data: JsonApiItem<any>[]; included?: JsonApiItem<any>[] }>(`/onchain/pools/megafilter?${q}`, 0);
+  const tokens = new Map<string, any>();
+  for (const t of r.included ?? []) if (t.type === "token") tokens.set(t.id, t.attributes);
+  return { pools: r.data.map(toPool), tokens };
+}
+
 export function tokenIdToAddress(id: string): string {
   return id.replace(/^solana_/, "");
 }

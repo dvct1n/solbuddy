@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, getTopSolanaPools, getTrendingSolanaPools, tokenIdToAddress } from "./coingecko";
+import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, getEstablishedSolanaPools, getTopSolanaPools, getTrendingSolanaPools, tokenIdToAddress } from "./coingecko";
 import { MAJORS } from "./constants";
 import { hget, hgetall, hset, hsetnx, tryLock } from "./store";
 import { receiptAddress, receiptCluster, writeMemo } from "./receipt";
@@ -74,10 +74,13 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   // Overlapping runs (scheduled + manual) must not both build and commit a batch for the same hour.
   if (!(await tryLock(`solbuddy:calls:lock:${id}`, 3600))) return null;
 
-  const [pages, trendingPages, topPages] = await Promise.all([
+  const [pages, trendingPages, topPages, megaPages] = await Promise.all([
     Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null))),
     Promise.all([1, 2, 3].map((p) => getTrendingSolanaPools(p).catch(() => null))),
     Promise.all([1, 2, 3, 4, 5].map((p) => getTopSolanaPools(p).catch(() => null))),
+    // Megafilter needs a paid CoinGecko plan; on other plans these come back null and the two lists above still work.
+    Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map((p) =>
+      getEstablishedSolanaPools(p, ESTABLISHED_MIN_AGE_HOURS, TRENDING_MIN_LIQUIDITY).catch(() => null))),
   ]);
   type Candidate = { pool: any; token: any; mint: string; source: "new" | "trending" };
   // A mint is only claimed by a list once it passes that list's filter, so a trending token that is too small to count
@@ -97,8 +100,9 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
     return out;
   };
   // Trending first so a token that is both new and trending counts once, as trending.
-  // "trending" = established tokens: CoinGecko trending pools first, then the top pools by 24h volume.
-  const trending = collect([...trendingPages, ...topPages], "trending", (pool) =>
+  // "trending" = established tokens: CoinGecko trending pools first, then the top pools by 24h volume, then the most-traded
+  // pools at least 3 days old from the Megafilter.
+  const trending = collect([...trendingPages, ...topPages, ...megaPages], "trending", (pool) =>
     (num(pool.reserve_in_usd) ?? 0) >= TRENDING_MIN_LIQUIDITY && !LAUNCHPAD_DEXES.has(pool.dex)
       && poolAgeHours(pool) >= ESTABLISHED_MIN_AGE_HOURS // a few hours old is a new token, whatever list it is on
       && (num(pool.fdv_usd) ?? 0) < 2_000_000_000, // large caps are not what a newcomer needs checked
