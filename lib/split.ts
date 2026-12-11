@@ -175,10 +175,11 @@ export async function buildPayTx(split: Split, i: number, account: string): Prom
     conn.getAccountInfo(dst),
   ]);
   if (srcBal < amount) {
-    throw new SplitError(`This wallet has $${(Number(srcBal) / 1e6).toFixed(2)} USDC. This share needs $${person.usdc.toFixed(2)} USDC. Add USDC first.`);
+    // Never say how much the wallet holds: anyone can ask with any address, and KarmaSplit promises not to show balances.
+    throw new SplitError(`This wallet doesn't have the $${person.usdc.toFixed(2)} USDC this share needs. Add USDC first.`);
   }
   if (lamports / 1e9 < PAY_FEE_BUFFER_SOL) {
-    throw new SplitError(`This wallet has ${(lamports / 1e9).toFixed(4)} SOL. Solana needs about ${PAY_FEE_BUFFER_SOL} SOL for the network fee. Add a little SOL first.`);
+    throw new SplitError(`This wallet needs about ${PAY_FEE_BUFFER_SOL} SOL for Solana's network fee. Add a little SOL first.`);
   }
   const data = Buffer.alloc(10);
   data[0] = 12; // TransferChecked
