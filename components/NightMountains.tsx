@@ -210,6 +210,7 @@ export default function NightMountains() {
         <path d="M1240 210 q26 -28 62 -16 q20 -24 54 -12 q34 -4 44 22 q28 4 24 26 H1230 q-22 -4 10 -20 Z" fill="#ffffff" opacity="0.75" />
       </g>
       {/* Sun (light mode) and moon (dark mode). Switching modes sets one behind the mountains and raises the other. */}
+      <g className="nm-sky-bodies">
       <g transform="translate(1090 110)">
         <g className="nm-sun">
           <circle r="190" fill="url(#nm-sun-glow)" />
@@ -222,6 +223,7 @@ export default function NightMountains() {
           <circle cx="11" cy="11" r="4" fill="#c9d4ea" opacity="0.45" />
           <circle cx="7" cy="-14" r="2.5" fill="#c9d4ea" opacity="0.4" />
         </g>
+      </g>
       </g>
 
       <g opacity="0.9">

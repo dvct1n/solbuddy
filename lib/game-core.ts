@@ -46,15 +46,20 @@ export function roundCalls(batch: Pick<Batch, "id" | "calls"> & { at?: number })
   const ordered = [...batch.calls].sort((a, b) => rank(batch.id + a.mint) - rank(batch.id + b.mint) || (a.mint < b.mint ? -1 : 1));
   // From 05:00 UTC on 11 Dec 2026, one token per ticker (three different "$MOONCAT"s in a round is confusing).
   // Earlier rounds keep their original tokens, so their signed picks still match.
-  const dedupe = (batch.at ?? 0) >= SYMBOL_DEDUPE_FROM;
+  const at = batch.at ?? 0;
+  const dedupe = at >= SYMBOL_DEDUPE_FROM;
+  // From 07:00 UTC the ticker is compared the way it looks on screen (spaces, invisible and full-width characters
+  // don't make a new ticker), and an unknown symbol never counts as a duplicate. Rounds from 05:00-06:59 keep the
+  // first rule so their token sets don't change.
+  const v2 = at >= SYMBOL_KEY_V2_FROM;
   const symbols = new Set<string>();
   const pick = (list: Call[], max: number) => {
     const out: Call[] = [];
     for (const c of list) {
       if (out.length >= max) break;
-      const sym = c.symbol.replace(/^\$/, "").toLowerCase();
-      if (dedupe && symbols.has(sym)) continue;
-      symbols.add(sym);
+      const sym = v2 ? tickerKey(c.symbol) : c.symbol.replace(/^\$/, "").toLowerCase();
+      if (dedupe && sym && symbols.has(sym)) continue;
+      if (sym) symbols.add(sym);
       out.push(c);
     }
     return out;
@@ -66,6 +71,18 @@ export function roundCalls(batch: Pick<Batch, "id" | "calls"> & { at?: number })
 }
 
 const SYMBOL_DEDUPE_FROM = Date.parse("2026-12-11T05:00:00Z") / 1000;
+const SYMBOL_KEY_V2_FROM = Date.parse("2026-12-11T07:00:00Z") / 1000;
+
+/** A ticker as people read it: NFKC (full-width -> normal), no whitespace or invisible characters, no leading $, lower case.
+ *  Empty for an unknown symbol ("?"), which must never make two different tokens count as one. */
+export function tickerKey(symbol: string): string {
+  const k = (symbol ?? "")
+    .normalize("NFKC")
+    .replace(/[\s\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g, "")
+    .replace(/^\$+/, "")
+    .toLowerCase();
+  return /^\?*$/.test(k) ? "" : k;
+}
 
 /** The exact text a player signs. v2 includes the hour grading starts from, so the server can't move it later. */
 export function pickMessage(round: string, wallet: string, mints: string[], picks: Record<string, Guess>, start?: number): string {

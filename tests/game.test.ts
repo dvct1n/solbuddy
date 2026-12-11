@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { botPick, canonicalRound, entryStart, isRanked, nextHour, pickMessage, rankPlayers, roundCalls, scorePicks, validStart, windowOutcome, ROUND_SIZE } from "../lib/game-core.ts";
+import { botPick, canonicalRound, entryStart, isRanked, nextHour, pickMessage, rankPlayers, roundCalls, scorePicks, tickerKey, validStart, windowOutcome, ROUND_SIZE } from "../lib/game-core.ts";
 import { canonicalBatch, type Ohlcv } from "../lib/calls-core.ts";
 import type { Call, Outcome } from "../lib/calls-core.ts";
 
@@ -100,4 +100,16 @@ test("leaderboard ranks players with 3+ graded rounds above one lucky wallet", (
   const steady = { wallet: "y", rounds: 3, graded: 3, correct: 9, counted: 15, wins: 1, ties: 1, losses: 1 };
   assert.ok(!isRanked(lucky) && isRanked(steady));
   assert.equal(rankPlayers([lucky, steady])[0].wallet, "y");
+});
+
+test("rounds from 07:00 UTC 11 Dec: one token per visible ticker, unknown symbols never merge", () => {
+  const at = Date.parse("2026-12-11T07:10:00Z") / 1000;
+  const c = (mint: string, symbol: string) => ({ mint, symbol, source: "new", liquidityUsd: 50_000, score: 50, verdict: "be-careful", at }) as any;
+  const tricky = [c("M1", "MOONCAT "), c("M2", "MOON​CAT"), c("M3", "MOONCAT"), c("M4", "＄MOONCAT"), c("M5", " mooncat"), c("A1", "AAA"), c("B1", "BBB"), c("C1", "CCC")];
+  const round = roundCalls({ id: "2026-12-11T07", at, calls: tricky });
+  assert.equal(round.filter((x) => tickerKey(x.symbol) === "mooncat").length, 1);
+  assert.equal(roundCalls({ id: "2026-12-11T07", at, calls: [c("U1", "?"), c("U2", "?"), c("U3", "?")] }).length, 3);
+  // 05:00-06:59 rounds keep the first rule, so their token sets don't change
+  const earlier = Date.parse("2026-12-11T06:30:00Z") / 1000;
+  assert.equal(roundCalls({ id: "2026-12-11T06", at: earlier, calls: [c("U1", "?"), c("U2", "?"), c("U3", "?")] }).length, 0);
 });

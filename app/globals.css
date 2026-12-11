@@ -639,9 +639,11 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 [data-theme="light"] .nm-stars, [data-theme="light"] .nm-aurora { opacity: 0 !important; }
 [data-theme="light"] .nm-ground { fill: #1d3a5f; }
 
-/* While switching, colours glide instead of snapping. */
-html.theme-anim body, html.theme-anim .nav, html.theme-anim .tabbar, html.theme-anim main *:not(svg, svg *), html.theme-anim footer, html.theme-anim .hero-panel {
-  transition: background-color 1.2s ease, color 1.2s ease, border-color 1.2s ease, box-shadow 1.2s ease !important;
+/* While switching, colours glide instead of snapping (not for people who asked for reduced motion). */
+@media (prefers-reduced-motion: no-preference) {
+  html.theme-anim body, html.theme-anim .nav, html.theme-anim .tabbar, html.theme-anim main *:not(svg, svg *), html.theme-anim footer, html.theme-anim .hero-panel {
+    transition: background-color 1.2s ease, color 1.2s ease, border-color 1.2s ease, box-shadow 1.2s ease !important;
+  }
 }
 
 [data-theme="light"] {
@@ -697,7 +699,9 @@ html.theme-anim body, html.theme-anim .nav, html.theme-anim .tabbar, html.theme-
 [data-theme="light"] .hero-panel { background: #5d9fe3; border-color: #c3d6ee; box-shadow: 0 40px 90px -50px rgba(60, 110, 190, 0.45); }
 [data-theme="light"] .hero-panel::after { background: linear-gradient(180deg, transparent, rgba(22, 46, 76, 0.8)); }
 [data-theme="light"] .hero-panel h1 { color: #0b1a33; text-shadow: 0 1px 22px rgba(255, 255, 255, 0.55); }
-[data-theme="light"] .hero-panel .dim { color: #ffffff; text-shadow: 0 2px 18px rgba(20, 50, 100, 0.45); }
+[data-theme="light"] .hero-panel .dim { color: #1f4e8c; text-shadow: 0 1px 22px rgba(255, 255, 255, 0.55); }
+/* Status pills outside the hero (e.g. "Last hourly run" on /calls) */
+[data-theme="light"] .live-pill { background: rgba(255, 255, 255, 0.75); border-color: var(--line-2); color: var(--text-2); }
 [data-theme="light"] .hero-panel .live-pill { background: rgba(255, 255, 255, 0.55); border-color: rgba(255, 255, 255, 0.7); color: #1c2c48; }
 [data-theme="light"] .hero-foot { --text: #f3f6fc; --text-2: #d6e0f2; --text-3: #c3d0ea; --ink: #ffffff; --on-ink: #0f1d38; --line-2: rgba(255, 255, 255, 0.45); --tint: 255, 255, 255; }
 [data-theme="light"] .hero-copy .caption { color: #c9d7f0; }
@@ -710,4 +714,9 @@ html.theme-anim body, html.theme-anim .nav, html.theme-anim .tabbar, html.theme-
 }
 @media (prefers-reduced-motion: reduce) {
   .tt-sun, .tt-moon, .nm-sun, .nm-moon, .nm-daysky, .nm-clouds, .nm-ground { transition: none !important; }
+}
+
+/* Tablet widths: the hero is cropped to its middle, so bring the sun and moon in from the far right. */
+@media (min-width: 761px) and (max-width: 1000px) {
+  .nm-sky-bodies { transform: translate(-200px, -20px); }
 }
