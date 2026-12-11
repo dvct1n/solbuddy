@@ -100,8 +100,19 @@ async function addWeekPrices(lines: DigestLine[], tokens: Map<string, TokenMarke
   let failedPrices = 0;
   await Promise.all(
     lines.map(async (l) => {
-      const poolId = (tokens.get(l.mint) as any)?._topPoolIds?.[0];
-      const p7 = await sevenDayAgoPrice(l.mint, poolId, Math.floor(Date.now() / 1000));
+      // The top pool can be younger than a week (a new high-volume pool): then try the next ones.
+      const poolIds: string[] = ((tokens.get(l.mint) as any)?._topPoolIds ?? []).slice(0, 3);
+      let p7: number | null | "failed" = null;
+      let failed = false;
+      for (const poolId of poolIds.length ? poolIds : [undefined as unknown as string]) {
+        const r = await sevenDayAgoPrice(l.mint, poolId, Math.floor(Date.now() / 1000));
+        if (r === "failed") failed = true;
+        else if (r != null) {
+          p7 = r;
+          break;
+        }
+      }
+      if (p7 == null && failed) p7 = "failed";
       if (p7 === "failed") failedPrices++;
       else if (p7 != null) {
         l.price7dAgoUsd = p7;
