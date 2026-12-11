@@ -574,3 +574,11 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 }
 .call-list li b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call-list li > span:last-child { flex: none; }
+
+.show-sm { display: none; }
+@media (max-width: 600px) {
+  .show-sm { display: inline; }
+  .verify .chip { padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+}
+.run-status { margin-top: 16px !important; font-size: 13px !important; white-space: normal !important; max-width: 100%; }
+.run-status.stale .dot { background: var(--warn); box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.18); }

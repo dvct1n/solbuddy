@@ -1,3 +1,4 @@
+import { lastRun } from "@/lib/tick";
 import type { Metadata } from "next";
 import Link from "next/link";
 import Attribution from "@/components/Attribution";
@@ -16,7 +17,10 @@ export const metadata: Metadata = {
 const pct = (x: number | null | undefined) => (x == null ? "n/a" : `${(x * 100).toFixed(0)}%`);
 const fmt = (t: number) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
 /** Compact "12-12 02:15" for table cells (the column header says UTC). */
-const fmtCell = (t: number) => new Date(t * 1000).toISOString().slice(5, 16).replace("T", " ");
+const fmtCell = (t: number) => {
+  const iso = new Date(t * 1000).toISOString();
+  return <><span className="hide-sm">{iso.slice(5, 10)} </span>{iso.slice(11, 16)}</>;
+};
 const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
 const signed = (x: number | null) => (x == null ? "n/a" : `${x >= 0 ? "+" : ""}${x.toFixed(0)}%`);
 
@@ -31,8 +35,10 @@ function Rate({ t, label }: { t: Tally; label: string }) {
 }
 
 export default async function CallsPage() {
-  const rec = await getPublicRecord();
+  const [rec, last] = await Promise.all([getPublicRecord(), lastRun().catch(() => 0)]);
   const b = rec?.board;
+  const now = Math.floor(Date.now() / 1000);
+  const ago = last ? Math.max(0, Math.round((now - last) / 60)) : null;
   return (
     <>
       <section className="hero">
@@ -43,6 +49,12 @@ export default async function CallsPage() {
           before anyone knows how they end. {OUTCOME_HOURS} hours later we check the price. Only committed batches count, and
           you can check every one against Solana yourself.
         </p>
+        {ago != null && (
+          <p className={`live-pill run-status${ago > 90 ? " stale" : ""}`} role="status">
+            <span className="dot" aria-hidden="true" />
+            {ago > 90 ? `Last hourly run ${Math.round(ago / 60)}h ago` : `Last hourly run ${ago < 1 ? "just now" : `${ago} min ago`}`} · next a few minutes past the hour
+          </p>
+        )}
       </section>
 
       {!b || !b.calls ? (
@@ -70,7 +82,7 @@ export default async function CallsPage() {
             <p className="muted small">
               Window: {b.firstAt ? fmt(b.firstAt) : "n/a"} to {b.lastAt ? fmt(b.lastAt) : "n/a"}. Tokens nobody traded after the call are
               not counted as crashed or survived. Brand-new tokens are under 3 days old, so our rules never call them &quot;looks OK&quot;;
-              the &quot;looks OK&quot; calls come from the trending sample.
+              the &quot;looks OK&quot; calls come from the established sample (trending and top-volume tokens).
             </p>
           </section>
 
@@ -149,13 +161,13 @@ export default async function CallsPage() {
             <section className="card">
               <h2>Latest calls, waiting for {OUTCOME_HOURS}h</h2>
               <div className="table-wrap"><table className="holdings">
-                <thead><tr><th>Token</th><th>Call</th><th>Score</th><th className="hide-sm">Liquidity</th><th>Graded at (UTC)</th></tr></thead>
+                <thead><tr><th>Token</th><th>Call</th><th className="hide-sm">Score</th><th className="hide-sm">Liquidity</th><th>Graded at (UTC)</th></tr></thead>
                 <tbody>
                   {rec.latestBatch.map((c) => (
                     <tr key={c.batch + c.mint}>
                       <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag" title="Established token (CoinGecko trending or top-volume pool)">established</span>}</td>
-                      <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
-                      <td>{c.score}</td>
+                      <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}<span className="show-sm"> · {c.score}</span></span></td>
+                      <td className="hide-sm">{c.score}</td>
                       <td className="hide-sm">{c.liquidityUsd != null ? `$${Math.round(c.liquidityUsd).toLocaleString()}` : "n/a"}</td>
                       <td className="nowrap">{fmtCell(c.at + OUTCOME_HOURS * 3600)}</td>
                     </tr>
@@ -173,7 +185,7 @@ export default async function CallsPage() {
                 {rec.recent.map((c) => (
                   <tr key={c.batch + c.mint}>
                     <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag" title="Established token (CoinGecko trending or top-volume pool)">established</span>}</td>
-                    <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
+                    <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}<span className="show-sm"> · {c.score}</span></span></td>
                     <td className="hide-sm">{c.score}</td>
                     <td className={(c.outcome.changePct ?? 0) < 0 ? "down" : "up"}>{signed(c.outcome.changePct)}</td>
                     <td>{c.outcome.result === "crashed" ? "Crashed" : c.outcome.result === "survived" ? "Survived" : c.outcome.result === "no-data" ? "No data" : "No trades"}</td>
@@ -200,7 +212,7 @@ export default async function CallsPage() {
                     <td className="nowrap"><a href={`/api/calls?batch=${x.id}`} title={`${x.id}:00 UTC`}>{x.id.slice(5).replace("T", " ")}:00</a></td>
                     <td className="hide-sm">{x.calls}</td>
                     <td className="hide-sm"><code>{short(x.hash)}</code></td>
-                    <td className="nowrap">{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}${x.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">{short(x.receipt.signature)}{x.receipt.cluster === "devnet" ? <span className="hide-sm"> (devnet)</span> : ""} <Icon name="external" size={12} /></a> : "not committed"}</td>
+                    <td className="nowrap">{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}${x.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer"><span className="hide-sm">{short(x.receipt.signature)}{x.receipt.cluster === "devnet" ? " (devnet)" : ""}</span><span className="show-sm">memo</span> <Icon name="external" size={12} /></a> : "not committed"}</td>
                     <td><VerifyBatch id={x.id} receipt={x.receipt} /></td>
                   </tr>
                 ))}

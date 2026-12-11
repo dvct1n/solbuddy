@@ -12,7 +12,7 @@ import {
 
 const BATCHES = "solbuddy:calls:batches";
 const OUTCOMES = "solbuddy:calls:outcomes";
-const SEEN = "solbuddy:calls:seen"; // mint -> batch id, so a token is only called once
+const SEEN = "solbuddy:calls:seen"; // mint -> call history (see Seen in makeCalls)
 const SKIP = "solbuddy:calls:skip"; // mint -> reason: tokens never to call (stablecoins, wrapped, liquid staking)
 const EXCLUDED_CATEGORIES = /stablecoin|liquid staking|bridged|wrapped/;
 const ATTEMPTS = "solbuddy:calls:attempts"; // "batch:mint" -> failed grading attempts
@@ -77,7 +77,7 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   const [pages, trendingPages, topPages] = await Promise.all([
     Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null))),
     Promise.all([1, 2, 3].map((p) => getTrendingSolanaPools(p).catch(() => null))),
-    Promise.all([1, 2, 3].map((p) => getTopSolanaPools(p).catch(() => null))),
+    Promise.all([1, 2, 3, 4, 5].map((p) => getTopSolanaPools(p).catch(() => null))),
   ]);
   type Candidate = { pool: any; token: any; mint: string; source: "new" | "trending" };
   // A mint is only claimed by a list once it passes that list's filter, so a trending token that is too small to count
@@ -110,12 +110,31 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   const tradable = candidates.filter((c) => !isLaunchpad(c.pool.dex) && (num(c.pool.reserve_in_usd) ?? 0) >= 5_000);
   const launchpad = candidates.filter((c) => isLaunchpad(c.pool.dex));
   const skipped = await hgetall(SKIP).catch(() => ({} as Record<string, string>));
+  // Call history per mint. New format: {"b": batch id, "at": call time, "n": ever called as a new token}. Older
+  // entries hold only the batch id; their details come from that batch (before f542f4b each mint was called once).
+  type Seen = { b: string; at: number; n: boolean };
+  const batchCache = new Map<string, Promise<Batch | null>>();
+  const seenOf = async (mint: string): Promise<Seen | null> => {
+    const raw = await hget(SEEN, mint);
+    if (!raw) return null;
+    if (raw.startsWith("{")) return JSON.parse(raw) as Seen;
+    if (!batchCache.has(raw)) batchCache.set(raw, getBatch(raw));
+    const call = (await batchCache.get(raw))?.calls.find((x) => x.mint === mint);
+    // Unknown history counts as a new-token call: never called twice is the safe side.
+    return { b: raw, at: call?.at ?? Date.parse(`${raw}:00:00Z`) / 1000, n: !call || call.source !== "trending" };
+  };
+  const seen = new Map<string, Seen | null>();
+  const history = async (mint: string) => {
+    if (!seen.has(mint)) seen.set(mint, await seenOf(mint));
+    return seen.get(mint)!;
+  };
   const notYet = async (c: Candidate) => {
     if (skipped[c.mint]) return false;
-    const last = await hget(SEEN, c.mint);
-    if (!last) return true;
-    // Established tokens come back once their previous call is a day old; brand-new ones never do.
-    return c.source === "trending" && Date.parse(`${last}:00:00Z`) <= (now - ESTABLISHED_RECALL_HOURS * 3600) * 1000;
+    const h = await history(c.mint);
+    if (!h) return true;
+    // A token called as brand-new is never called again. Established tokens come back once their last call is a full
+    // 24 hours old (exact call time, not the batch hour).
+    return c.source === "trending" && !h.n && h.at <= now - ESTABLISHED_RECALL_HOURS * 3600;
   };
 
   const toCall = async ({ pool, token, mint, source }: Candidate): Promise<Call | null> => {
@@ -157,13 +176,17 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
     return call ? { ...call, source } : null;
   };
 
-  // Trending: look tokens up in small groups until the 15 slots hold tokens that actually qualify (or the list ends).
+  // Established: spread the list over the day. With E eligible established tokens and a 24h recall, ceil(E/24) a run
+  // keeps every batch mixed instead of using the whole list up in a few hours. Never-called first, then the oldest.
+  const eligible = trending.filter((c) => !skipped[c.mint]);
+  const quota = Math.min(TRENDING_SAMPLE, Math.max(1, Math.ceil(eligible.length / ESTABLISHED_RECALL_HOURS)));
+  const queue: { c: Candidate; at: number }[] = [];
+  for (const c of eligible) if (await notYet(c)) queue.push({ c, at: (await history(c.mint))?.at ?? 0 });
+  queue.sort((a, b) => a.at - b.at);
   const trendingCalls: Call[] = [];
-  const queue: Candidate[] = [];
-  for (const c of trending) if (await notYet(c)) queue.push(c);
-  for (let i = 0; i < queue.length && i < TRENDING_LOOKUPS && trendingCalls.length < TRENDING_SAMPLE; i += 8) {
-    const got = await mapLimit(queue.slice(i, Math.min(i + 8, TRENDING_LOOKUPS)), 8, toCall);
-    for (const c of got) if (c && trendingCalls.length < TRENDING_SAMPLE) trendingCalls.push(c);
+  for (let i = 0; i < queue.length && i < TRENDING_LOOKUPS && trendingCalls.length < quota; i += 8) {
+    const got = await mapLimit(queue.slice(i, Math.min(i + 8, TRENDING_LOOKUPS)).map((q) => q.c), 8, toCall);
+    for (const c of got) if (c && trendingCalls.length < quota) trendingCalls.push(c);
   }
 
   const fresh: Candidate[] = [];
@@ -185,7 +208,10 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   const batch: Batch = { id, v: CANONICAL_VERSION, at: now, calls, hash, receipt: null };
   // Store first (only if no batch exists for this hour), then commit on-chain; the memo is the public proof.
   if (!(await hsetnx(BATCHES, id, JSON.stringify(batch)))) return null;
-  for (const c of calls) await hset(SEEN, c.mint, id);
+  for (const c of calls) {
+    const prev = await history(c.mint);
+    await hset(SEEN, c.mint, JSON.stringify({ b: id, at: c.at, n: Boolean(prev?.n) || c.source !== "trending" } satisfies Seen));
+  }
   await commit(batch);
   return batch;
 }

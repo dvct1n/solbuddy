@@ -61,6 +61,12 @@ export async function incrWithTtl(key: string, ttlSeconds: number): Promise<numb
   return next.n;
 }
 
+/** Release a lock taken with tryLock. */
+export async function releaseLock(key: string) {
+  if (hasPersistentStore()) return redis(["DEL", key]);
+  memLocks.delete(key);
+}
+
 export async function hdel(key: string, field: string) {
   if (hasPersistentStore()) return redis(["HDEL", key, field]);
   mem.get(key)?.delete(field);

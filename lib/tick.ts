@@ -5,10 +5,10 @@ import "server-only";
 import { commitModel, gradeDue, loadBatches, makeCalls, refreshBoard, retryReceipts } from "./calls";
 import { batchId } from "./calls-core";
 import { commitRounds, gradeRounds, refreshGame } from "./game";
-import { hget, hset, tryLock } from "./store";
+import { hget, hset, releaseLock, tryLock } from "./store";
 import { hasReceiptSigner } from "./receipt";
 
-const META = "solbuddy:tick:meta"; // "last" -> unix seconds of the last finished run
+const META = "solbuddy:tick:meta"; // "last" -> unix seconds the last run started
 /** A run takes well under this; overlapping runs skip instead of doing the work twice. */
 const RUN_LOCK_SECONDS = 290;
 
@@ -17,21 +17,35 @@ export async function lastRun(): Promise<number> {
 }
 
 /**
- * Whether a run is due now: this hour has no batch yet (from 5 minutes past, so CoinGecko's lists have moved), or the
- * last run was 50+ minutes ago (grading, receipts and rounds still need runs in hours that call nothing).
+ * Whether a run is due now: at most one run per clock hour, from 5 minutes past (so CoinGecko's lists have moved and
+ * every trigger, kick or GitHub, lands on the same single run). Grading, receipts and rounds ride along with it, so a
+ * failing call keeps its one try per hour.
  */
 export async function runDue(now = Math.floor(Date.now() / 1000)): Promise<boolean> {
-  const last = await lastRun();
-  if (now - last >= 50 * 60) return true;
   const minute = Math.floor((now % 3600) / 60);
-  return minute >= 5 && Math.floor(last / 3600) < Math.floor(now / 3600) && !(await hget("solbuddy:calls:batches", batchId(now)));
+  if (minute < 5) return false;
+  const last = await lastRun();
+  return Math.floor(last / 3600) < Math.floor(now / 3600);
 }
 
 export type TickResult = Record<string, unknown> | null;
 
-/** Run once. Returns null when another run holds the lock. */
+/** Run once. Returns null when another run holds the lock. The lock is released when the run ends. */
 export async function runTick(): Promise<TickResult> {
-  if (!(await tryLock("solbuddy:tick:lock", RUN_LOCK_SECONDS))) return null;
+  if (!(await tryLock(LOCK, RUN_LOCK_SECONDS))) return null;
+  try {
+    return await runOnce();
+  } finally {
+    await releaseLock(LOCK).catch(() => {});
+  }
+}
+
+const LOCK = "solbuddy:tick:lock";
+
+async function runOnce(): Promise<Record<string, unknown>> {
+  // Claim this hour first: if the run fails part-way, it is not retried every few minutes; the next hour picks up
+  // whatever is left (every step is idempotent and works on what is due).
+  await hset(META, "last", String(Math.floor(Date.now() / 1000)));
   const graded = await gradeDue();
   const recommitted = await retryReceipts();
   const batch = await makeCalls();
@@ -42,7 +56,6 @@ export async function runTick(): Promise<TickResult> {
   const roundsCommitted = await commitRounds(batches);
   const roundTokensGraded = await gradeRounds(batches);
   await refreshGame(batches);
-  await hset(META, "last", String(Math.floor(Date.now() / 1000)));
   return {
     roundsCommitted,
     roundTokensGraded,

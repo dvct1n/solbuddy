@@ -53,7 +53,7 @@ export default function VerifyBatch({ id, receipt }: { id: string; receipt: Rece
   return (
     <span className="verify">
       <button type="button" className="chip" onClick={verify} disabled={state === "busy"}>
-        {state === "ok" ? "✓ Matches Solana" : state === "bad" ? "✗ Does not match" : state === "error" ? "Couldn't reach Solana, retry" : state === "busy" ? "Checking…" : "Verify on Solana"}
+        {state === "ok" ? "✓ Matches Solana" : state === "bad" ? "✗ Does not match" : state === "error" ? "Couldn't reach Solana, retry" : state === "busy" ? "Checking…" : <>Verify<span className="hide-sm"> on Solana</span></>}
       </button>
       {detail && (
         <small className="verify-out">
