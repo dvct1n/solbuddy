@@ -572,3 +572,5 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
   .score-num { font-size: 28px; }
   .score-label { font-size: 9px; }
 }
+.call-list li b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-list li > span:last-child { flex: none; }
