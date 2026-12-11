@@ -8,7 +8,7 @@ import { botPick, hourLabel, nextHour, pickMessage, type Entry, type Guess } fro
 
 const WalletMultiButton = dynamic(async () => (await import("@solana/wallet-adapter-react-ui")).WalletMultiButton, { ssr: false });
 
-export type RoundToken = { mint: string; symbol: string; score: number; verdict: "looks-ok" | "be-careful" | "high-risk"; liquidityUsd: number | null; priceUsd: number; source?: "new" | "trending"; reasons: string[] };
+export type RoundToken = { mint: string; symbol: string; score: number; verdict: "looks-ok" | "be-careful" | "high-risk"; liquidityUsd: number | null; priceUsd: number; source?: "new" | "trending"; reasons: string[]; launch?: number };
 
 const price = (x: number) => (x >= 1 ? `$${x.toFixed(2)}` : `$${x.toPrecision(3)}`);
 const usd = (x: number | null) => (x == null ? "n/a" : x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` : x >= 1e3 ? `$${(x / 1e3).toFixed(0)}K` : `$${x.toFixed(0)}`);
@@ -119,7 +119,7 @@ export default function PlayRound({ round, closesAt, tokens, serverNow }: { roun
               </div>
               {entry && (
                 <div className={`play-bot ${bot === mine ? "same" : "diff"}`}>
-                  SolBuddy: <b>{bot === "C" ? "Crash" : "Survive"}</b> <span className="muted small">(score {t.score})</span>
+                  SolBuddy: <b>{bot === "C" ? "Crash" : "Survive"}</b> <span className="muted small">(score {t.score}{t.launch != null ? ` · launch ${t.launch}` : ""})</span>
                 </div>
               )}
             </li>

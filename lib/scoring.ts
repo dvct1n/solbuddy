@@ -339,3 +339,45 @@ export function verdictHeadline(v: Verdict, symbol: string, unverified = false):
       return `${symbol} looks dangerous. We recommend you do not buy it.`;
   }
 }
+
+/** Pools younger than this are "brand-new" and get a launch score next to the safety score. */
+export const LAUNCH_MAX_AGE_HOURS = 72;
+/** Beat the Bot: on brand-new tokens the bot says "survive" only at or above this launch score. */
+export const LAUNCH_SURVIVE_MIN = 60;
+
+export type LaunchInput = Pick<
+  ScoreInput,
+  "liquidityUsd" | "volume24hUsd" | "priceChange24hPct" | "top10HolderPct" | "holderCount" | "mintAuthority"
+  | "freezeAuthority" | "isHoneypot" | "developerHoldingPct" | "gtScore" | "launchpadCompleted"
+>;
+
+const lerp = (v: number | null, lo: number, hi: number, pts: number, unknown = pts / 2) =>
+  v == null || !Number.isFinite(v) ? unknown : Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * pts;
+const logLerp = (v: number | null, lo: number, hi: number, pts: number) =>
+  v == null || !(v > 0) ? 0 : lerp(Math.log10(v), Math.log10(lo), Math.log10(hi), pts);
+
+/**
+ * Launch score (0-100): how a brand-new token's launch looks *compared with other brand-new tokens*. The safety score
+ * marks almost every token under 3 days old as high risk (rightly), so it can't tell launches apart; this one leaves
+ * age out and weighs what differs between launches: issuer powers, holder spread, creator share, whether it left the
+ * launchpad, real liquidity, buyers and trading. It is not a safety rating, and it is graded in public like the score.
+ */
+export function launchScore(i: LaunchInput): number {
+  if (i.isHoneypot === true) return 0;
+  const mint = isYes(i.mintAuthority), freeze = isYes(i.freezeAuthority);
+  let pts =
+    (mint === false ? 12 : mint == null ? 5 : 0) +
+    (freeze === false ? 12 : freeze == null ? 5 : 0) +
+    lerp(i.top10HolderPct == null ? null : 80 - i.top10HolderPct, 0, 60, 20) + // top 10 own 80% -> 0, 20% -> 20
+    lerp(i.developerHoldingPct == null ? null : 20 - i.developerHoldingPct, 0, 18, 10) + // creator 20% -> 0, 2% -> 10
+    (i.launchpadCompleted === false ? 0 : 8) +
+    logLerp(i.liquidityUsd, 5_000, 250_000, 14) +
+    logLerp(i.holderCount, 50, 5_000, 12) +
+    logLerp(i.volume24hUsd, 1_000, 500_000, 12);
+  const swing = i.priceChange24hPct == null ? 0 : Math.abs(i.priceChange24hPct);
+  if (swing > 300) pts -= 10;
+  if (i.gtScore != null && Number.isFinite(i.gtScore)) pts = 0.8 * pts + 0.2 * i.gtScore;
+  // A creator who can freeze your tokens is the classic scam setup: never a good launch.
+  if (freeze === true) pts = Math.min(pts, 15);
+  return Math.max(0, Math.min(100, Math.round(pts)));
+}

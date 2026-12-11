@@ -26,7 +26,7 @@ export default async function PlayPage() {
   const batch = latest ? await getBatch(latest.id) : null;
   const open = batch && isOpen(batch, now) ? batch : null;
   const tokens: RoundToken[] = open
-    ? roundCalls(open).map((c) => ({ mint: c.mint, symbol: c.symbol, score: c.score, verdict: c.verdict, liquidityUsd: c.liquidityUsd, priceUsd: c.priceUsd, source: c.source, reasons: c.reasons }))
+    ? roundCalls(open).map((c) => ({ mint: c.mint, symbol: c.symbol, score: c.score, verdict: c.verdict, liquidityUsd: c.liquidityUsd, priceUsd: c.priceUsd, source: c.source, reasons: c.reasons, ...(c.launch != null ? { launch: c.launch } : {}) }))
     : [];
   const board = await getGameBoard();
 

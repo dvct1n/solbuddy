@@ -720,3 +720,7 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 @media (min-width: 761px) and (max-width: 1000px) {
   .nm-sky-bodies { transform: translate(-200px, -20px); }
 }
+
+/* Launch score (brand-new tokens) */
+.launch-line { margin: 4px 0 14px; padding: 12px 14px; border-radius: var(--radius-md); background: rgba(var(--ice-rgb), 0.08); border: 1px solid rgba(var(--ice-rgb), 0.22); font-size: 15px; }
+.launch-tag { margin-left: 8px; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; color: var(--ice); background: rgba(var(--ice-rgb), 0.1); white-space: nowrap; }

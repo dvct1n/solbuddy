@@ -32,6 +32,12 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
         </div>
       </div>
       <p className="headline">{r.headline}</p>
+      {r.launch != null && (
+        <p className="launch-line" role="note">
+          <b>Launch score {r.launch}/100</b>: how this launch compares with other brand-new tokens (issuer powers, holder spread,
+          creator share, liquidity, buyers). It is not a safety rating; <a href="/calls#launch">see how it is graded</a>.
+        </p>
+      )}
       {r.rugOdds && (r.rugOdds.model ? (
         <p className="rug-odds" role="note">
           <b>{Math.round(r.rugOdds.model.p * 100)}% chance</b> this token loses 70% or more within 24 hours, estimated from SolBuddy&apos;s own{" "}

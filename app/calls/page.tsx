@@ -5,7 +5,8 @@ import Attribution from "@/components/Attribution";
 import Icon from "@/components/Icon";
 import VerifyBatch from "@/components/VerifyBatch";
 import { getPublicRecord } from "@/lib/calls";
-import { BUCKETS, CRASH_RATIO, MIN_CALIBRATION_SAMPLES, OUTCOME_HOURS, type Tally } from "@/lib/calls-core";
+import { BUCKETS, CRASH_RATIO, LAUNCH_BUCKETS, MIN_CALIBRATION_SAMPLES, OUTCOME_HOURS, type Tally } from "@/lib/calls-core";
+import { LAUNCH_SURVIVE_MIN } from "@/lib/scoring";
 
 export const dynamic = "force-dynamic"; // one Redis read per view; always shows the latest receipts
 
@@ -84,6 +85,22 @@ export default async function CallsPage() {
               not counted as crashed or survived. Brand-new tokens are under 3 days old, so our rules never call them &quot;looks OK&quot;;
               the &quot;looks OK&quot; calls come from the established sample (trending and top-volume tokens).
             </p>
+          </section>
+
+          <section className="card" id="launch">
+            <h2>Brand-new tokens: launch score</h2>
+            <p className="muted small">
+              Almost every token under 3 days old gets a low safety score, so the safety score can&apos;t tell launches apart. Since
+              11 Dec 2026 each brand-new token also gets a launch score (0–100) that leaves age out and compares what differs between
+              launches: whether the creator can still print or freeze tokens, how spread the holders are, how much the creator holds,
+              whether it left the launchpad, liquidity, buyers and trading. It is committed on Solana with the call and graded the same
+              way. In Beat the Bot the bot says &quot;survive&quot; on a new token only at launch score {LAUNCH_SURVIVE_MIN}+.
+            </p>
+            <div className="stats">
+              {LAUNCH_BUCKETS.map((k) => (
+                <Rate key={k.id} t={b.byLaunch?.[k.id] ?? { graded: 0, crashed: 0, survived: 0, noTrades: 0, crashRate: null }} label={`Launch ${k.id}`} />
+              ))}
+            </div>
           </section>
 
           <section className="card" id="model">
@@ -167,7 +184,7 @@ export default async function CallsPage() {
                     <tr key={c.batch + c.mint}>
                       <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag" title="Established token (CoinGecko trending or top-volume pool)">established</span>}</td>
                       <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}<span className="show-sm"> · {c.score}</span></span></td>
-                      <td className="hide-sm">{c.score}</td>
+                      <td className="hide-sm">{c.score}{c.launch != null && <span className="launch-tag" title="Launch score: how this launch compares with other brand-new tokens">launch {c.launch}</span>}</td>
                       <td className="hide-sm">{c.liquidityUsd != null ? `$${Math.round(c.liquidityUsd).toLocaleString()}` : "n/a"}</td>
                       <td className="nowrap">{fmtCell(c.at + OUTCOME_HOURS * 3600)}</td>
                     </tr>

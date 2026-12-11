@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { botPick, canonicalRound, entryStart, isRanked, nextHour, pickMessage, rankPlayers, roundCalls, scorePicks, tickerKey, validStart, windowOutcome, ROUND_SIZE } from "../lib/game-core.ts";
-import { canonicalBatch, type Ohlcv } from "../lib/calls-core.ts";
+import { buildCall, canonicalBatch, type Ohlcv } from "../lib/calls-core.ts";
+import { launchScore } from "../lib/scoring.ts";
 import type { Call, Outcome } from "../lib/calls-core.ts";
 
 const call = (i: number, over: Partial<Call> = {}): Call => ({
@@ -63,7 +64,42 @@ test("batch text v3 hashes the fields that pick the round (source, liquidity)", 
   const b = [call(1, { source: "new", liquidityUsd: 60_000 }), call(2)];
   assert.notEqual(canonicalBatch("x", a), canonicalBatch("x", b));
   assert.equal(canonicalBatch("x", a, 2), canonicalBatch("x", b, 2)); // old format kept for old batches
-  assert.match(canonicalBatch("x", [call(3, { liquidityUsd: null })]), /^solbuddy-calls-v3\nx\nMint3x+\|Pool3\|0\|1\|10\|high-risk\|new\|$/);
+  assert.match(canonicalBatch("x", [call(3, { liquidityUsd: null })], 3), /^solbuddy-calls-v3\nx\nMint3x+\|Pool3\|0\|1\|10\|high-risk\|new\|$/);
+});
+
+test("batch text v4 adds the launch score; older formats ignore it", () => {
+  const withLaunch = [call(3, { liquidityUsd: null, launch: 62 })];
+  assert.match(canonicalBatch("x", withLaunch), /^solbuddy-calls-v4\nx\nMint3x+\|Pool3\|0\|1\|10\|high-risk\|new\|\|62$/);
+  assert.match(canonicalBatch("x", [call(3, { liquidityUsd: null })]), /\|new\|\|$/);
+  assert.equal(canonicalBatch("x", withLaunch, 3), canonicalBatch("x", [call(3, { liquidityUsd: null })], 3));
+});
+
+test("launch score: spreads brand-new launches, freeze or honeypot never look good, bot follows it", () => {
+  const base = {
+    liquidityUsd: 60_000, volume24hUsd: 80_000, priceChange24hPct: 40, top10HolderPct: 25, holderCount: 900,
+    mintAuthority: "no", freezeAuthority: "no", isHoneypot: false, developerHoldingPct: 2, gtScore: 60, launchpadCompleted: true,
+  } as const;
+  const good = launchScore(base);
+  const weak = launchScore({ ...base, liquidityUsd: 6_000, volume24hUsd: 1_500, top10HolderPct: 75, holderCount: 60, developerHoldingPct: 18, launchpadCompleted: false, gtScore: 10 });
+  assert.ok(good >= 70, `good launch ${good}`);
+  assert.ok(weak <= 25, `weak launch ${weak}`);
+  assert.ok(launchScore({ ...base, freezeAuthority: "SomeAddress" }) <= 15);
+  assert.equal(launchScore({ ...base, isHoneypot: true }), 0);
+  assert.equal(botPick({ verdict: "high-risk", launch: good }), "S");
+  assert.equal(botPick({ verdict: "high-risk", launch: weak }), "C");
+  assert.equal(botPick({ verdict: "high-risk" }), "C"); // older calls keep the old rule
+  assert.equal(botPick({ verdict: "be-careful" }), "S");
+});
+
+test("buildCall gives a launch score only to pools under 72h old", () => {
+  const at = Date.parse("2026-12-11T09:00:00Z") / 1000;
+  const input = {
+    mint: "M", symbol: "S", name: "S", pool: "P", dex: "raydium", priceUsd: 1, liquidityUsd: 50_000, volume24hUsd: 50_000,
+    priceChange24hPct: 10, top10HolderPct: 30, holderCount: 500, mintAuthority: "no", freezeAuthority: "no", isHoneypot: false,
+    developerHoldingPct: 3, gtScore: 50, launchpadCompleted: true,
+  };
+  assert.equal(typeof buildCall({ ...input, poolCreatedAt: "2026-12-11T07:00:00Z" }, at)?.launch, "number");
+  assert.equal(buildCall({ ...input, poolCreatedAt: "2026-12-01T07:00:00Z" }, at)?.launch, undefined);
 });
 
 test("2b: each player is graded from the first full hour after signing; the server only takes that hour", () => {

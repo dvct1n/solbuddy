@@ -6,6 +6,7 @@
 // hours that start at the first full hour after it was signed (its "start"), and SolBuddy's pick is graded on that
 // same window for that player. Nobody is graded on a price move they could already see.
 import { gradeCall, type Batch, type Call, type Ohlcv, type Outcome } from "./calls-core.ts";
+import { LAUNCH_SURVIVE_MIN } from "./scoring.ts";
 
 export const ROUND_SIZE = 5;
 /** A round needs at least this many eligible tokens, otherwise that hour has no round. */
@@ -108,7 +109,10 @@ export function pickMessage(round: string, wallet: string, mints: string[], pick
 /** Start hours a submission at server time `now` may sign: the next full hour, or the one after (client clock ahead). */
 export const validStart = (start: number, now: number) => start === nextHour(now) || start === nextHour(now) + 3600;
 
-export const botPick = (c: Pick<Call, "verdict">): Guess => (c.verdict === "high-risk" ? "C" : "S");
+/** The bot's guess. Brand-new tokens called from batch v4 on carry a launch score: the bot says "survive" only for a
+ *  strong launch. Older calls (no launch score) keep the original rule, so past rounds grade the same. */
+export const botPick = (c: Pick<Call, "verdict" | "launch">): Guess =>
+  c.launch != null ? (c.launch >= LAUNCH_SURVIVE_MIN ? "S" : "C") : c.verdict === "high-risk" ? "C" : "S";
 
 export type RoundScore = { correct: number; counted: number; pending: number; voided: number };
 

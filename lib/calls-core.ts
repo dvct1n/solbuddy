@@ -1,7 +1,7 @@
 // Proof-of-Call: pure logic (no network), unit tested.
 // Every hour SolBuddy scores brand-new Solana tokens, commits a hash of those calls on Solana before anyone
 // knows the outcome, and 24 hours later checks what really happened. Nothing here is simulated.
-import { scoreToken, type Verdict } from "./scoring.ts";
+import { LAUNCH_MAX_AGE_HOURS, launchScore, scoreToken, type Verdict } from "./scoring.ts";
 
 export const OUTCOME_HOURS = 24;
 /** A token "crashed" when its price 24h after the call is at most 30% of the price at the call (−70% or worse). */
@@ -43,12 +43,14 @@ export type Call = {
   reasons: string[];
   /** Where the token came from: CoinGecko new_pools (default) or trending_pools. Hashed from batch text v3 on. */
   source?: "new" | "trending";
+  /** Launch score (0-100) for tokens whose pool was under 72h old at call time. Hashed from batch text v4 on. */
+  launch?: number;
 };
 
 export type Batch = {
   id: string; // hour of the batch, e.g. "2026-12-10T17"
-  /** Canonical text format. Missing = 1 (first batches); then 2; new batches use 3. */
-  v?: 1 | 2 | 3;
+  /** Canonical text format. Missing = 1 (first batches); then 2, 3; new batches use 4. */
+  v?: 1 | 2 | 3 | 4;
   at: number;
   calls: Call[];
   /** sha256 (hex) of canonicalBatch(calls). Committed on Solana in a memo. */
@@ -103,27 +105,36 @@ export function buildCall(input: CallInput, at: number): Call | null {
     score: r.score,
     verdict: r.verdict,
     reasons: r.checks.filter((c) => c.status === "bad" || c.status === "warn").map((c) => c.issue!).filter(Boolean),
+    ...(isBrandNew(input.poolCreatedAt, at) ? { launch: launchScore(input) } : {}),
   };
 }
 
-export const CANONICAL_VERSION = 3 as const;
+/** Pool under 72h old at `at` (unix seconds). Unknown creation time counts as not brand-new. */
+export function isBrandNew(poolCreatedAt: string | null, at: number): boolean {
+  const t = Date.parse(poolCreatedAt ?? "");
+  return Number.isFinite(t) && at * 1000 - t < LAUNCH_MAX_AGE_HOURS * 3_600_000;
+}
+
+export const CANONICAL_VERSION = 4 as const;
 
 /**
  * Deterministic text of a batch: the exact bytes that are hashed and committed. Anyone can recompute it.
- * v3 (current): first line "solbuddy-calls-v3", then the batch id, then one row per call,
- * "mint|pool|at|priceUsd|score|verdict|source|liquidityUsd" (source "new" or "trending", liquidity "" when unknown),
+ * v4 (current): first line "solbuddy-calls-v4", then the batch id, then one row per call,
+ * "mint|pool|at|priceUsd|score|verdict|source|liquidityUsd|launch" (source "new" or "trending", liquidity "" when
+ * unknown, launch = launch score or "" for tokens 72h+ old). v3 is the same without the launch field. From v2 on,
  * rows sorted by mint in plain code-point (byte) order, joined with "\n", no trailing newline. Numbers use
  * JavaScript's default number-to-string. Source and liquidity are hashed because they decide which 5 tokens make the
  * Beat the Bot round. v2 had only the first six fields; v1 (the first batches) also sorted rows with localeCompare.
  * Both are kept only so those batches still verify.
  */
-export function canonicalBatch(id: string, calls: Call[], v: 1 | 2 | 3 = CANONICAL_VERSION): string {
+export function canonicalBatch(id: string, calls: Call[], v: 1 | 2 | 3 | 4 = CANONICAL_VERSION): string {
   const cmp = v === 1
     ? (a: Call, b: Call) => a.mint.localeCompare(b.mint)
     : (a: Call, b: Call) => (a.mint < b.mint ? -1 : a.mint > b.mint ? 1 : 0);
   const rows = [...calls].sort(cmp).map((c) => {
     const base = [c.mint, c.pool, c.at, c.priceUsd, c.score, c.verdict];
-    return (v >= 3 ? [...base, c.source ?? "new", c.liquidityUsd ?? ""] : base).join("|");
+    const v3 = [...base, c.source ?? "new", c.liquidityUsd ?? ""];
+    return (v >= 4 ? [...v3, c.launch ?? ""] : v >= 3 ? v3 : base).join("|");
   });
   return [`solbuddy-calls-v${v}`, id, ...rows].join("\n");
 }
@@ -188,6 +199,12 @@ function tally(outs: Outcome[]): Tally {
   return { graded, crashed, survived, noTrades, crashRate: graded ? crashed / graded : null };
 }
 
+export const LAUNCH_BUCKETS = [
+  { id: "0-39", min: 0, max: 39 },
+  { id: "40-59", min: 40, max: 59 },
+  { id: "60-100", min: 60, max: 100 },
+] as const;
+
 export type Scoreboard = {
   calls: number;
   batches: number;
@@ -195,6 +212,8 @@ export type Scoreboard = {
   overall: Tally;
   byVerdict: Record<Verdict, Tally>;
   byBucket: Record<string, Tally>;
+  /** Brand-new tokens by launch score (calls from batch v4 on). Missing in records cached before it existed. */
+  byLaunch?: Record<string, Tally>;
   firstAt: number | null;
   lastAt: number | null;
 };
@@ -213,6 +232,8 @@ export function scoreboard(allBatches: Batch[], outcomes: Map<string, Outcome>):
   const by = (pred: (c: Call) => boolean) => tally(done.filter((x) => pred(x.c)).map((x) => x.o));
   const byBucket: Record<string, Tally> = {};
   for (const b of BUCKETS) byBucket[b.id] = by((c) => bucketOf(c.score) === b.id);
+  const byLaunch: Record<string, Tally> = {};
+  for (const b of LAUNCH_BUCKETS) byLaunch[b.id] = by((c) => c.launch != null && c.launch >= b.min && c.launch <= b.max);
   const times = all.map((x) => x.c.at);
   return {
     calls: all.length,
@@ -225,6 +246,7 @@ export function scoreboard(allBatches: Batch[], outcomes: Map<string, Outcome>):
       "looks-ok": by((c) => c.verdict === "looks-ok"),
     },
     byBucket,
+    byLaunch,
     firstAt: times.length ? Math.min(...times) : null,
     lastAt: times.length ? Math.max(...times) : null,
   };

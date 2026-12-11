@@ -1,6 +1,6 @@
 import "server-only";
 import { findListedSolanaMint, getPoolOhlcv, getTokenInfo, getTokenMarket, searchSolanaPools, tokenIdToAddress, type Pool, type TokenInfo, type TokenMarket } from "./coingecko";
-import { scoreToken, verdictHeadline, type Check, type Verdict } from "./scoring";
+import { LAUNCH_MAX_AGE_HOURS, launchScore, scoreToken, verdictHeadline, type Check, type Verdict } from "./scoring";
 import { MAJORS, SOL_MINT, USDC_MINT, isLikelyMint } from "./constants";
 import { rugOdds, type RugOdds } from "./calls";
 
@@ -24,6 +24,8 @@ export type SafetyReport = {
   checks: Check[];
   /** For brand-new tokens: how often new tokens with a similar score crashed within 24h in SolBuddy's own graded calls. */
   rugOdds: RugOdds | null;
+  /** For tokens whose oldest pool is under 72h old: launch score (0-100), how the launch compares with other new tokens. */
+  launch: number | null;
   fetchedAt: string;
   source: "CoinGecko";
 };
@@ -118,6 +120,15 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
   // Only brand-new tokens are comparable with Proof-of-Call's population (tokens scored in their first hours).
   const isNew = checks.find((c) => c.id === "age")?.status === "bad";
   const odds = isNew ? await rugOdds(score).catch(() => null) : null;
+  const ageMs = Date.now() - Date.parse(oldest ?? "");
+  const launch = !isMajor && Number.isFinite(ageMs) && ageMs < LAUNCH_MAX_AGE_HOURS * 3_600_000
+    ? launchScore({
+      liquidityUsd: num(t.total_reserve_in_usd), volume24hUsd: num(t.volume_usd?.h24), priceChange24hPct, top10HolderPct: top10,
+      holderCount: info.holders?.count ?? null, mintAuthority: info.mint_authority, freezeAuthority: info.freeze_authority,
+      isHoneypot: info.is_honeypot, developerHoldingPct: num(info.developer_holding_percentage), gtScore: num(info.gt_score),
+      launchpadCompleted: info.launchpad_details ? info.launchpad_details.completed : undefined,
+    })
+    : null;
 
   return {
     address: mint,
@@ -138,6 +149,7 @@ export async function checkToken(mint: string): Promise<SafetyReport> {
     headline: verdictHeadline(verdict, t.symbol ?? info.symbol, unverified),
     checks,
     rugOdds: odds,
+    launch,
     fetchedAt: new Date().toISOString(),
     source: "CoinGecko",
   };
