@@ -16,8 +16,11 @@ const LINKS: { href: string; label: string; short: string; icon: IconName; badge
   { href: "/piggy", label: "Piggy bank", short: "Piggy", icon: "piggy" },
   { href: "/replay", label: "Rug Replay", short: "Replay", icon: "rewind", desktopOnly: true },
   { href: "/calls", label: "Track record", short: "Record", icon: "ok" },
-  { href: "/play", label: "Beat the Bot", short: "Play", icon: "target", badge: "NEW" },
+  { href: "/play", label: "Beat the Bot", short: "Play", icon: "target" },
+  { href: "/split", label: "Split bill", short: "Split", icon: "receipt", badge: "NEW" },
 ];
+
+const isOn = (path: string, href: string) => path === href || (href !== "/" && path.startsWith(`${href}/`));
 
 export default function Nav() {
   const path = usePathname();
@@ -29,7 +32,7 @@ export default function Nav() {
         </Link>
         <nav aria-label="Main">
           {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} className={`navlink${path === l.href ? " active" : ""}`} aria-current={path === l.href ? "page" : undefined}>
+            <Link key={l.href} href={l.href} className={`navlink${isOn(path, l.href) ? " active" : ""}`} aria-current={isOn(path, l.href) ? "page" : undefined}>
               <Icon name={l.icon} size={18} /> {l.label}
               {l.badge && <span className={`badge badge-${l.badge.toLowerCase()}`}>{l.badge}</span>}
             </Link>
@@ -42,7 +45,7 @@ export default function Nav() {
       </header>
       <nav className="tabbar" aria-label="Main">
         {LINKS.filter((l) => !l.desktopOnly).map((l) => (
-          <Link key={l.href} href={l.href} className={path === l.href ? "active" : ""} aria-current={path === l.href ? "page" : undefined}>
+          <Link key={l.href} href={l.href} className={isOn(path, l.href) ? "active" : ""} aria-current={isOn(path, l.href) ? "page" : undefined}>
             <Icon name={l.icon} size={22} />
             {l.short}
           </Link>

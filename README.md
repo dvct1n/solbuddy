@@ -23,6 +23,7 @@ Plus three extras:
 - **Rug Replay** (`/replay`): paste a token that crashed. SolBuddy replays its real hourly CoinGecko price history through the same safety rules and shows when the score would have turned red compared to when the token crashed (−70% from peak). Only signals that have real history are replayed (pool age, 24h price change, 24h volume); the page says so.
 - **Ask SolBuddy** (`/t/<mint>`): a share link for any token. Reply to a shill tweet with it: people see the safety score, it has a generated preview image, and `actions.json` maps it to the swap Action so Blink-enabled wallets on X show the score and a buy button inside the tweet.
 - **Wallet Health Score + weekly Wrapped**: every digest grades the wallet A–F (risky exposure, concentration, spam tokens, holdings we could not check) and produces a shareable card (`/w/<wallet>`) with the grade, weekly change, best token and how many high-risk tokens the wallet holds, all from live data.
+- **KarmaSplit** (`/split`): split a group bill (in VND) between friends' Solana wallets. SolBuddy reads each wallet's 7-day change (CoinGecko prices) and a karma slider lets whoever gained the most chip in more (0 = even split). The VND→USDC rate comes from CoinGecko and is frozen with the bill. Everyone gets a Solana Pay link/QR (and a Blink) to send their share in USDC to whoever paid; payments are found on chain by a one-time reference key, so the bill page ticks itself off. Only the weekly % is shown, never balances.
 
 > Built for the Superteam Earn "Long Tail: Consumer Apps with CoinGecko Data" track.
 
@@ -108,6 +109,7 @@ CoinGecko is the data core of every feature. All calls are in [`lib/coingecko.ts
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?before_timestamp=…` (24h after each call) | Proof-of-Call grading: the price exactly 24 hours after the call and the worst low in between. |
 | `GET /search?query=…` + `GET /coins/{id}` | Resolve a typed symbol (e.g. "RENDER") to the real listed Solana mint, so look-alike scam tokens with the same ticker are not picked. |
 | `GET /onchain/search/pools?network=solana&query=…` | Lets newcomers type a symbol like "JUP" instead of an address. |
+| `GET /simple/price?ids=usd-coin&vs_currencies=vnd` | KarmaSplit: how many VND one USDC is worth, so a bill in VND becomes exact USDC amounts. |
 
 The scoring rules live in [`lib/scoring.ts`](lib/scoring.ts) and are unit tested. Every screen, Blink and Telegram message that shows data says "Data provided by CoinGecko" with a link.
 
@@ -116,6 +118,7 @@ The scoring rules live in [`lib/scoring.ts`](lib/scoring.ts) and are unit tested
 - **Wallet connection and signed transactions:** Solana Wallet Adapter (Wallet Standard), so Phantom, Solflare, Backpack and others work. Users sign every swap themselves.
 - **Ask SolBuddy links:** `/t/<mint>` is mapped in `actions.json` to the swap Action, so the plain share link becomes a Blink on X once the domain is registered with the Blinks registry (https://dial.to/register).
 - **Solana Actions / Blinks:** [`/api/actions/swap`](app/api/actions/swap/route.ts) (buy a token after a safety check) and [`/api/actions/dca`](app/api/actions/dca/route.ts) (this week's piggy bank deposit) follow the Actions spec, with [`/actions.json`](app/actions.json/route.ts). The safety check runs again when the transaction is built, so an old Blink can never buy a token that has since turned dangerous. Blinks are shared from the app and sent as Telegram buttons (via dial.to).
+- **KarmaSplit payments:** each share is a [Solana Pay](https://docs.solanapay.com) transfer request (`solana:<payee>?amount=…&spl-token=<USDC>&reference=…`) shown as a QR, plus a Solana Action ([`/api/actions/split`](app/api/actions/split/route.ts)) that builds a USDC `TransferChecked` (creating the payee's USDC account if needed) with the reference key attached. The bill page finds payments with `getSignaturesForAddress(reference)` and checks the payee's USDC balance change in the transaction. See [`lib/split.ts`](lib/split.ts) and [`lib/split-core.ts`](lib/split-core.ts).
 - **Swaps:** transactions are built by Jupiter's Swap API (`api.jup.ag/swap/v1`) and returned unsigned to the user's wallet.
 - **Proof-of-Call receipts:** each hourly batch of calls is committed on Solana (devnet by default, mainnet with `RECEIPT_CLUSTER=mainnet`) with the SPL Memo program (`SolBuddy calls <hour> n=<count> sha256=<hash>`), signed by SolBuddy's receipt wallet. Because the memo is on-chain before the 24h outcome exists, the track record can't be edited after the fact. See [`lib/receipt.ts`](lib/receipt.ts) and [`lib/calls-core.ts`](lib/calls-core.ts).
 - **Onchain reads:** wallet SOL and SPL / Token-2022 balances are read directly from a Solana RPC (`getBalance`, `getParsedTokenAccountsByOwner`) for the weekly digest.
@@ -131,6 +134,7 @@ app/
   calls/page.tsx        Proof-of-Call track record (scoreboard, receipts, calibration, launch score)
   report/[day]          Daily rug report + share card
   play/                 Beat the Bot rounds, leaderboard, share pages
+  split/                KarmaSplit: bill form + shared bill page with Solana Pay QRs
   c/[batch]/[mint]      Share page for one call + OG image
   t/[mint]              "Ask SolBuddy" share page + OG image (Blink via actions.json)
   w/[wallet]            Weekly Wrapped share page
@@ -140,13 +144,15 @@ app/
   api/digest            JSON wallet digest
   api/actions/swap      Solana Action: safe buy
   api/actions/dca       Solana Action: weekly piggy bank deposit
+  api/actions/split     Solana Action: pay your KarmaSplit share in USDC
+  api/split             KarmaSplit preview (weekly %), create, payment status
   api/telegram          Telegram bot webhook
   api/cron/weekly       Monday digest sender
   api/calls             Batches, verify text, hourly tick and kick
   api/play              Round entries (wallet-signed picks)
   actions.json          Actions rules for Blink clients
-lib/                    coingecko, scoring, safety, digest, solana, jupiter, telegram, store
-tests/                  unit tests (scoring, Proof-of-Call, Beat the Bot, reports)
+lib/                    coingecko, scoring, safety, digest, split, solana, jupiter, telegram, store
+tests/                  unit tests (scoring, Proof-of-Call, Beat the Bot, reports, KarmaSplit)
 ```
 
 ## Limitations

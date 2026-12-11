@@ -343,3 +343,18 @@ export async function getEstablishedSolanaPools(page = 1, minAgeHours = 72, minL
 export function tokenIdToAddress(id: string): string {
   return id.replace(/^solana_/, "");
 }
+
+/**
+ * How many VND one USDC is worth right now: /simple/price?ids=usd-coin&vs_currencies=vnd (cached 5 minutes).
+ * KarmaSplit freezes each bill at this rate. Throws when CoinGecko gives no usable number.
+ */
+export async function getUsdcVndRate(): Promise<{ vndPerUsdc: number; at: string }> {
+  const r = await cg<Record<string, { vnd?: number; last_updated_at?: number }>>(
+    "/simple/price?ids=usd-coin&vs_currencies=vnd&include_last_updated_at=true",
+    300,
+  );
+  const v = Number(r?.["usd-coin"]?.vnd);
+  if (!Number.isFinite(v) || v <= 0) throw new CoinGeckoError("CoinGecko didn't return a VND rate. Please try again.", 502);
+  const t = Number(r["usd-coin"]?.last_updated_at);
+  return { vndPerUsdc: v, at: new Date(Number.isFinite(t) && t > 0 ? t * 1000 : Date.now()).toISOString() };
+}

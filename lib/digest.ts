@@ -62,7 +62,8 @@ async function sevenDayAgoPrice(mint: string, poolId: string | undefined, nowSec
   }
 }
 
-export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Promise<Digest> {
+/** The wallet's priced holdings (largest first) and the top lines we show, from Solana + CoinGecko. */
+async function pricedHoldings(wallet: string) {
   const holdings = await getWalletHoldings(wallet);
   const mints = holdings.map((h) => h.mint);
   const { tokens } = mints.length ? await getTokensMulti(mints) : { tokens: new Map<string, TokenMarket>() };
@@ -91,8 +92,11 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
   }
   priced.sort((a, b) => b.valueUsd - a.valueUsd);
   const lines = priced.filter((l) => l.valueUsd >= 0.5).slice(0, MAX_LINES);
+  return { tokens, priced, lines, unpricedCount };
+}
 
-  // Weekly change from daily candles of each token's top pool.
+/** Fill in each line's price 7 days ago (from its top pool's hourly candles). Returns how many lookups failed. */
+async function addWeekPrices(lines: DigestLine[], tokens: Map<string, TokenMarket>): Promise<number> {
   let failedPrices = 0;
   await Promise.all(
     lines.map(async (l) => {
@@ -106,6 +110,34 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
       }
     }),
   );
+  return failedPrices;
+}
+
+/** "Same tokens as now, held all week": the change of the lines that have a price 7 days ago. */
+function weekTotals(lines: DigestLine[]) {
+  const withHistory = lines.filter((l) => l.change7dUsd != null);
+  const change7dUsd = withHistory.length ? withHistory.reduce((s, l) => s + (l.change7dUsd ?? 0), 0) : null;
+  const coveredNow = withHistory.reduce((s, l) => s + l.valueUsd, 0);
+  const total7dAgoUsd = change7dUsd != null ? coveredNow - change7dUsd : null;
+  const change7dPct = change7dUsd != null && total7dAgoUsd ? (change7dUsd / total7dAgoUsd) * 100 : null;
+  return { withHistory, change7dUsd, total7dAgoUsd, change7dPct };
+}
+
+/**
+ * Only the wallet's 7-day change in percent, for KarmaSplit. No safety checks, and no balances leave this function.
+ * `partial` is true when CoinGecko failed for part of it (such an answer is never cached).
+ */
+export async function walletWeekPct(wallet: string): Promise<{ pct: number | null; partial: boolean }> {
+  const { tokens, lines } = await pricedHoldings(wallet);
+  const failed = await addWeekPrices(lines, tokens);
+  const pct = weekTotals(lines).change7dPct;
+  return { pct: pct != null && Number.isFinite(pct) ? Math.round(pct * 10) / 10 : null, partial: failed > 0 };
+}
+
+export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Promise<Digest> {
+  const { tokens, priced, lines, unpricedCount } = await pricedHoldings(wallet);
+  // Weekly change from the hourly candles of each token's top pool.
+  const failedPrices = await addWeekPrices(lines, tokens);
 
   // Safety re-check on every non-major holding we show. Anything left unchecked counts as unknown risk in the grade.
   const warnings: Digest["warnings"] = [];
@@ -126,11 +158,7 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
   );
 
   const totalUsd = priced.reduce((s, l) => s + l.valueUsd, 0);
-  const withHistory = lines.filter((l) => l.change7dUsd != null);
-  const change7dUsd = withHistory.length ? withHistory.reduce((s, l) => s + (l.change7dUsd ?? 0), 0) : null;
-  const coveredNow = withHistory.reduce((s, l) => s + l.valueUsd, 0);
-  const total7dAgoUsd = change7dUsd != null ? coveredNow - change7dUsd : null;
-  const change7dPct = change7dUsd != null && total7dAgoUsd ? (change7dUsd / total7dAgoUsd) * 100 : null;
+  const { withHistory, change7dUsd, total7dAgoUsd, change7dPct } = weekTotals(lines);
 
   const movers = [...withHistory].sort((a, b) => (b.change7dUsd ?? 0) - (a.change7dUsd ?? 0));
   const bestMover = movers[0] && (movers[0].change7dUsd ?? 0) > 0 ? movers[0] : null;

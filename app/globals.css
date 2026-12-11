@@ -744,3 +744,62 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 .passed-checks summary:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; border-radius: 6px; }
 .err-page { text-align: center; padding: 48px 0; }
 .err-page .row { justify-content: center; }
+
+/* ---------- KarmaSplit ---------- */
+.split-top { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.split-pays-sm { display: none; }
+.split-people { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; min-width: 0; }
+.split-people legend { color: var(--text-2); font-size: 14px; font-weight: 600; margin-bottom: 8px; padding: 0; }
+.split-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.split-payer { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 700; color: var(--text-3); flex: none; width: 40px; }
+.split-payer input { flex: none; width: 18px; height: 18px; min-height: 0; accent-color: var(--ice, #bfe3ff); }
+.split-name { flex: 0 0 120px; }
+.split-wallet { font-family: var(--mono); font-size: 14px; }
+.split-x { flex: none; width: 44px; padding: 0; font-size: 20px; }
+.split-paid-tag { margin-left: 8px; }
+.karma { display: grid; gap: 8px; margin: 6px 0 4px; color: var(--text); font-size: 15px; font-weight: 500; }
+.karma input[type="range"] { width: 100%; min-height: 0; height: 28px; padding: 0; border: 0; background: transparent; accent-color: var(--ice, #bfe3ff); }
+.karma-ends { display: flex; justify-content: space-between; }
+.split-table .num { text-align: right; white-space: nowrap; }
+.split-table td, .split-table th { white-space: nowrap; }
+.split-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.split-progress { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; }
+.split-progress .bar { grid-column: 1 / -1; grid-row: 3; }
+.split-progress > button { grid-column: 2; grid-row: 1 / span 2; }
+.split-progress > span { grid-column: 1; font-size: 14px; }
+.split-cards { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 12px; }
+.split-card { border: 1px solid var(--line-2); border-radius: var(--radius-md); padding: 16px; background: rgba(var(--tint), 0.03); }
+.split-card.focused { border-color: rgba(var(--ice-rgb, 191, 227, 255), 0.6); box-shadow: 0 0 0 3px rgba(var(--ice-rgb, 191, 227, 255), 0.12); }
+.split-card.is-paid { border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.split-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.split-who { font-size: 17px; }
+.split-week { font-weight: 700; white-space: nowrap; }
+.mono { font-family: var(--mono); }
+.split-amounts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.split-amounts > span { background: rgba(var(--tint), 0.05); border-radius: 12px; padding: 8px 12px; display: grid; }
+.split-amounts b { font-size: 16px; }
+.split-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.split-status { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.split-status.ok { color: var(--ok); }
+.split-qr { margin-top: 10px; }
+.split-qr summary { cursor: pointer; color: var(--text-2); font-size: 14px; font-weight: 600; }
+.split-qr-box { width: 220px; max-width: 100%; margin: 10px 0 4px; background: #fff; border-radius: 14px; padding: 8px; }
+.split-qr-box svg { display: block; width: 100%; height: auto; }
+@media (max-width: 640px) {
+  .split-top { grid-template-columns: 1fr; }
+  .split-row { flex-wrap: wrap; }
+  .split-name { flex: 1 1 0; }
+  .split-wallet { flex: 1 1 100%; order: 3; margin-left: 48px; }
+  .split-amounts b { font-size: 15px; }
+  .split-progress { grid-template-columns: 1fr; }
+  .split-progress > button { grid-column: 1; grid-row: auto; justify-self: start; }
+  .split-progress .bar { grid-row: auto; }
+  .split-actions > * { flex: 1 1 100%; }
+  .split-table { font-size: 13px; }
+  .split-table th, .split-table td { padding: 10px 3px; }
+  .split-table th:first-child, .split-table td:first-child { padding-left: 0; }
+  .split-table th:last-child, .split-table td:last-child { padding-right: 0; }
+  .split-table .col-pays { display: none; }
+  .split-pays-sm { display: block; }
+  .split-paid-tag { margin: 4px 0 0; display: table; }
+}

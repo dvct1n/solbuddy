@@ -12,13 +12,13 @@ export function useActionTx() {
     state: "idle",
   });
 
-  async function run(actionUrl: string) {
+  async function run(actionUrl: string, text?: { building?: string; failed?: string }) {
     if (!publicKey) {
       setStatus({ state: "error", msg: "Connect your wallet first (button at the top right)." });
       return;
     }
     try {
-      setStatus({ state: "working", msg: "Building the swap…" });
+      setStatus({ state: "working", msg: text?.building ?? "Building the swap…" });
       const j = await getJson<{ transaction: string; message?: string; lastValidBlockHeight?: number | null }>(actionUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -32,7 +32,7 @@ export function useActionTx() {
       // transaction fails as soon as it expires. Without that height, the current block height + 150 is the upper bound.
       const lastValidBlockHeight = j.lastValidBlockHeight ?? (await connection.getBlockHeight("confirmed")) + 150;
       const conf = await connection.confirmTransaction({ signature: sig, blockhash: tx.message.recentBlockhash, lastValidBlockHeight }, "confirmed");
-      if (conf.value.err) throw new Error("The transaction failed on Solana (often slippage: the price moved). Nothing was bought; only the network fee was used.");
+      if (conf.value.err) throw new Error(text?.failed ?? "The transaction failed on Solana (often slippage: the price moved). Nothing was bought; only the network fee was used.");
       setStatus({ state: "done", msg: j.message, sig });
     } catch (e) {
       setStatus({ state: "error", msg: walletError(e) });

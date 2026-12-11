@@ -61,6 +61,18 @@ export async function incrWithTtl(key: string, ttlSeconds: number): Promise<numb
   return next.n;
 }
 
+/** A plain value that expires by itself (SET EX). */
+const memValues = new Map<string, { v: string; until: number }>();
+export async function setEx(key: string, value: string, ttlSeconds: number) {
+  if (hasPersistentStore()) return redis(["SET", key, value, "EX", ttlSeconds]);
+  memValues.set(key, { v: value, until: Date.now() + ttlSeconds * 1000 });
+}
+export async function getValue(key: string): Promise<string | null> {
+  if (hasPersistentStore()) return redis(["GET", key]);
+  const m = memValues.get(key);
+  return m && m.until > Date.now() ? m.v : null;
+}
+
 /** Release a lock taken with tryLock. */
 export async function releaseLock(key: string) {
   if (hasPersistentStore()) return redis(["DEL", key]);
