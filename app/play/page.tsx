@@ -36,10 +36,8 @@ export default async function PlayPage() {
         <span className="eyebrow"><Icon name="target" size={16} /> Beat the Bot</span>
         <h1>Can you spot a rug better than SolBuddy?</h1>
         <p>
-          Every hour, up to {ROUND_SIZE} fresh Solana tokens from CoinGecko. Call each one: will it lose 70% or more in {OUTCOME_HOURS} hours?
-          Sign your picks with your wallet (free, no transaction). You are graded on the {OUTCOME_HOURS} hours from the next full hour after you
-          sign, and SolBuddy&apos;s committed call on the same hours, so nobody wins on price moves they could already see. Picks stay hidden
-          while the round is open, then all of them are hashed onto Solana together, so nobody can copy or change a pick.
+          Every hour, up to {ROUND_SIZE} fresh Solana tokens from CoinGecko. Call each one: crash (loses 70%+ in {OUTCOME_HOURS}h) or survive?
+          Sign with your wallet, free. {OUTCOME_HOURS} hours later we see who was right.
         </p>
       </section>
 
@@ -50,6 +48,8 @@ export default async function PlayPage() {
           <p>The next round opens at the next hourly run (a few minutes past the hour). Come back then.</p>
         )}
         <p className="small muted">
+          Fair play: you are graded on the {OUTCOME_HOURS} hours from the next full hour after you sign, and SolBuddy on the same hours, so nobody
+          wins on moves they could already see. Picks stay hidden while the round is open, then all of them are hashed onto Solana together.
           SolBuddy&apos;s pick is the verdict it committed on Solana when the token was called: &quot;high risk&quot; means crash. Tokens nobody traded
           in the 24 hours are void for everyone. At most 3 wallets per network per round, and the leaderboard ranks players after {MIN_RANKED_ROUNDS} graded
           rounds. Not financial advice; this is a forecasting game, nothing is bought or bet.

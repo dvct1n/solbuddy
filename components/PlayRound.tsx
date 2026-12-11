@@ -85,10 +85,10 @@ export default function PlayRound({ round, closesAt, tokens, serverNow }: { roun
     <div className="play">
       <div className="play-head">
         <div>
-          <span className="muted small">Round</span>
-          <b>{round.replace("T", " ")}:00 UTC</b>
+          <span className="muted small">Round · {round.slice(0, 10)}</span>
+          <b>{round.slice(11)}:00 UTC</b>
         </div>
-        <div className={`play-timer${closed ? " closed" : ""}`}>{closed ? "Closed" : `${Math.floor(mm / 60) ? `${Math.floor(mm / 60)}h ` : ""}${mm % 60}m left to play`}</div>
+        <div className={`play-timer${closed ? " closed" : ""}`}>{closed ? "Closed" : `${Math.floor(mm / 60) ? `${Math.floor(mm / 60)}h ` : ""}${mm % 60}m left`}</div>
       </div>
 
       <ul className="play-list">

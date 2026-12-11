@@ -502,7 +502,7 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 /* ---------- Beat the Bot ---------- */
 .play-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .play-head > div { display: flex; flex-direction: column; }
-.play-timer { padding: 6px 14px; border-radius: var(--radius-pill); background: rgba(52, 211, 153, 0.12); color: var(--ok); font-weight: 700; font-size: 13px; }
+.play-timer { white-space: nowrap; padding: 6px 14px; border-radius: var(--radius-pill); background: rgba(52, 211, 153, 0.12); color: var(--ok); font-weight: 700; font-size: 13px; }
 .play-timer.closed { background: rgba(248, 113, 113, 0.12); color: var(--bad); }
 .play-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .play-list li { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; align-items: center; padding: 14px 16px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--line); }
@@ -532,3 +532,34 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
 .mini-round-tokens { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-mini { padding: 3px 9px; border-radius: var(--radius-pill); background: rgba(191, 227, 255, 0.1); color: var(--ice); font-size: 12px; font-weight: 700; }
 .mini-leader { margin: 8px 0 0; }
+
+/* ---------- Mobile polish (v5) ---------- */
+.pill { white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.call-list .pill { flex: none; min-width: 124px; justify-content: center; }
+@media (max-width: 760px) {
+  /* Hero: show the whole mountain scene, uncropped, between the title and the text */
+  .hero-panel { min-height: 0; padding: 28px 16px 0; background: #030817; justify-content: flex-start; }
+  .hero-panel::after { display: none; }
+  .hero-center { order: 0; flex: none; }
+  .hero-panel > .night-scene { order: 1; position: relative; inset: auto; width: calc(100% + 32px); height: auto; aspect-ratio: 1440 / 640; margin: 8px -16px 0; flex: none; }
+  .hero-foot { order: 2; margin: 0 -16px; padding: 4px 16px 20px; border: 0; border-radius: 0; background: #03060e;
+    -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .nm-moon-wide { display: inline; }
+  .nm-moon-narrow { display: none; }
+  .live-pill { white-space: nowrap; font-size: 12px; padding: 5px 12px; min-height: 30px; }
+  .hero-panel h1 { font-size: clamp(40px, 12vw, 56px); margin-top: 16px; }
+  .call-list li { gap: 10px; padding: 10px; }
+  .call-list .pill { min-width: 112px; font-size: 12px; padding: 4px 10px; }
+}
+@media (max-width: 600px) {
+  .hide-sm { display: none; }
+  .holdings { font-size: 14px; }
+  .holdings th, .holdings td { padding: 10px 6px; }
+  .holdings td .pill { font-size: 12px; padding: 3px 9px; }
+  .src-tag { display: inline-block; margin: 2px 0 0 0; }
+  .cal-col { min-width: 0; }
+  .cal-col b { font-size: 11px; }
+  .cal-col span { font-size: 9px; letter-spacing: -0.2px; }
+  .cal-n { display: none; }
+}

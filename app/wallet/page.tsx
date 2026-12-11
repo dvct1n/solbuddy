@@ -65,7 +65,7 @@ function WalletDigest() {
         <h1>How did my wallet do this week?</h1>
         <p>A plain-language summary of any Solana wallet: value, weekly change, what helped, what hurt, and which tokens look risky. Read-only, no signature needed.</p>
         <form className="search glass" role="search" onSubmit={(e) => { e.preventDefault(); load(address); }}>
-          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Solana wallet address" aria-label="Solana wallet address" />
+          <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Wallet address" aria-label="Solana wallet address" />
           <button disabled={loading || !address}>{loading ? "Reading…" : "Show my week"}</button>
         </form>
       </section>

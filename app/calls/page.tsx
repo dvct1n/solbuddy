@@ -15,6 +15,8 @@ export const metadata: Metadata = {
 
 const pct = (x: number | null | undefined) => (x == null ? "n/a" : `${(x * 100).toFixed(0)}%`);
 const fmt = (t: number) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC";
+/** Compact "12-12 02:15" for table cells (the column header says UTC). */
+const fmtCell = (t: number) => new Date(t * 1000).toISOString().slice(5, 16).replace("T", " ");
 const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
 const signed = (x: number | null) => (x == null ? "n/a" : `${x >= 0 ? "+" : ""}${x.toFixed(0)}%`);
 
@@ -92,7 +94,7 @@ export default async function CallsPage() {
                       </div>
                       <b>{pct(x.p)}</b>
                       <span>{x.min}–{x.max}</span>
-                      <span className="small">n={x.n}</span>
+                      <span className="small cal-n">n={x.n}</span>
                     </div>
                   ))}
                 </div>
@@ -127,15 +129,15 @@ export default async function CallsPage() {
               <h2>Called it</h2>
               <p className="muted small">Tokens we called high-risk at launch that then crashed. Each one is in a batch committed on Solana before the crash.</p>
               <div className="table-wrap"><table className="holdings">
-                <thead><tr><th>Token</th><th>Called</th><th>Score</th><th>{OUTCOME_HOURS}h later</th><th>Why</th></tr></thead>
+                <thead><tr><th>Token</th><th>Called (UTC)</th><th>Score</th><th>{OUTCOME_HOURS}h later</th><th className="hide-sm">Why</th></tr></thead>
                 <tbody>
                   {rec.calledIt.map((c) => (
                     <tr key={c.batch + c.mint}>
                       <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag">trending</span>}</td>
-                      <td>{fmt(c.at)}</td>
+                      <td className="nowrap">{fmtCell(c.at)}</td>
                       <td>{c.score}</td>
                       <td className="down">{signed(c.outcome.changePct)}</td>
-                      <td className="small">{c.reasons.slice(0, 3).join(", ")}</td>
+                      <td className="small hide-sm">{c.reasons.slice(0, 3).join(", ")}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -147,15 +149,15 @@ export default async function CallsPage() {
             <section className="card">
               <h2>Latest calls, waiting for {OUTCOME_HOURS}h</h2>
               <div className="table-wrap"><table className="holdings">
-                <thead><tr><th>Token</th><th>Call</th><th>Score</th><th>Liquidity</th><th>Graded at</th></tr></thead>
+                <thead><tr><th>Token</th><th>Call</th><th>Score</th><th className="hide-sm">Liquidity</th><th>Graded at (UTC)</th></tr></thead>
                 <tbody>
                   {rec.latestBatch.map((c) => (
                     <tr key={c.batch + c.mint}>
                       <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag">trending</span>}</td>
                       <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
                       <td>{c.score}</td>
-                      <td>{c.liquidityUsd != null ? `$${Math.round(c.liquidityUsd).toLocaleString()}` : "n/a"}</td>
-                      <td>{fmt(c.at + OUTCOME_HOURS * 3600)}</td>
+                      <td className="hide-sm">{c.liquidityUsd != null ? `$${Math.round(c.liquidityUsd).toLocaleString()}` : "n/a"}</td>
+                      <td className="nowrap">{fmtCell(c.at + OUTCOME_HOURS * 3600)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -166,13 +168,13 @@ export default async function CallsPage() {
           <section className="card">
             <h2>Latest graded calls</h2>
             <div className="table-wrap"><table className="holdings">
-              <thead><tr><th>Token</th><th>Call</th><th>Score</th><th>{OUTCOME_HOURS}h later</th><th>Result</th></tr></thead>
+              <thead><tr><th>Token</th><th>Call</th><th className="hide-sm">Score</th><th>{OUTCOME_HOURS}h</th><th>Result</th></tr></thead>
               <tbody>
                 {rec.recent.map((c) => (
                   <tr key={c.batch + c.mint}>
                     <td><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link>{c.source === "trending" && <span className="src-tag">trending</span>}</td>
                     <td><span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")}</span></td>
-                    <td>{c.score}</td>
+                    <td className="hide-sm">{c.score}</td>
                     <td className={(c.outcome.changePct ?? 0) < 0 ? "down" : "up"}>{signed(c.outcome.changePct)}</td>
                     <td>{c.outcome.result === "crashed" ? "Crashed" : c.outcome.result === "survived" ? "Survived" : c.outcome.result === "no-data" ? "No data" : "No trades"}</td>
                   </tr>
@@ -191,14 +193,14 @@ export default async function CallsPage() {
               )}
             </p>
             <div className="table-wrap"><table className="holdings">
-              <thead><tr><th>Batch (UTC hour)</th><th>Calls</th><th>sha256</th><th>Receipt</th><th /></tr></thead>
+              <thead><tr><th>Batch (UTC)</th><th className="hide-sm">Calls</th><th className="hide-sm">sha256</th><th>Receipt</th><th /></tr></thead>
               <tbody>
                 {rec.batches.slice(0, 48).map((x) => (
                   <tr key={x.id}>
-                    <td><a href={`/api/calls?batch=${x.id}`}>{x.id}:00</a></td>
-                    <td>{x.calls}</td>
-                    <td><code>{short(x.hash)}</code></td>
-                    <td>{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}${x.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">{short(x.receipt.signature)}{x.receipt.cluster === "devnet" ? " (devnet)" : ""} <Icon name="external" size={12} /></a> : "not committed"}</td>
+                    <td className="nowrap"><a href={`/api/calls?batch=${x.id}`} title={`${x.id}:00 UTC`}>{x.id.slice(5).replace("T", " ")}:00</a></td>
+                    <td className="hide-sm">{x.calls}</td>
+                    <td className="hide-sm"><code>{short(x.hash)}</code></td>
+                    <td className="nowrap">{x.receipt ? <a href={`https://solscan.io/tx/${x.receipt.signature}${x.receipt.cluster === "devnet" ? "?cluster=devnet" : ""}`} target="_blank" rel="noreferrer">{short(x.receipt.signature)}{x.receipt.cluster === "devnet" ? <span className="hide-sm"> (devnet)</span> : ""} <Icon name="external" size={12} /></a> : "not committed"}</td>
                     <td><VerifyBatch id={x.id} receipt={x.receipt} /></td>
                   </tr>
                 ))}
