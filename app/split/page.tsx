@@ -20,11 +20,10 @@ import {
 type Row = { name: string; wallet: string };
 type Preview = { key: string; vndPerUsdc: number; rateAt: string; results: { pct: number | null; ok: boolean; reason?: "read" | "coverage" | null }[] };
 
-/** Big public wallets anyone can look up, so the split can be tried without asking friends for addresses. */
+/** Big public wallets anyone can look up (mostly listed tokens, so their week can be measured), to try a split without asking friends. */
 const DEMO: Row[] = [
   { name: "An", wallet: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" },
-  { name: "Binh", wallet: "86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY" },
-  { name: "Chi", wallet: "GThUX1Atko4tqhN2NaiTazWSeFWMuiUvfFnyJyUghFMJ" },
+  { name: "Binh", wallet: "GThUX1Atko4tqhN2NaiTazWSeFWMuiUvfFnyJyUghFMJ" },
 ];
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
