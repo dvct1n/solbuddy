@@ -52,4 +52,6 @@ test("names: plain short text, never empty", () => {
   assert.equal(cleanName("  Ann‮\u0000a  ", "x"), "Anna");
   assert.equal(cleanName("", "Friend 2"), "Friend 2");
   assert.equal(cleanName("x".repeat(40), "y").length, 24);
+  assert.equal(cleanName("Birthday dinner at Pho Thin, Hanoi", "y", 40), "Birthday dinner at Pho Thin, Hanoi");
+  assert.equal(cleanName("x".repeat(50), "y", 40).length, 40);
 });

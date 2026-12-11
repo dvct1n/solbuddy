@@ -62,9 +62,9 @@ async function sevenDayAgoPrice(mint: string, poolId: string | undefined, nowSec
   }
 }
 
-/** The wallet's priced holdings (largest first) and the top lines we show, from Solana + CoinGecko. */
-async function pricedHoldings(wallet: string) {
-  const holdings = await getWalletHoldings(wallet);
+/** The wallet's priced holdings (largest first) and the top `maxLines` lines worth $0.50 or more, from Solana + CoinGecko. */
+async function pricedHoldings(wallet: string, maxLines = MAX_LINES) {
+  const { holdings, partial: holdingsPartial } = await getWalletHoldings(wallet);
   const mints = holdings.map((h) => h.mint);
   const { tokens } = mints.length ? await getTokensMulti(mints) : { tokens: new Map<string, TokenMarket>() };
 
@@ -91,8 +91,8 @@ async function pricedHoldings(wallet: string) {
     });
   }
   priced.sort((a, b) => b.valueUsd - a.valueUsd);
-  const lines = priced.filter((l) => l.valueUsd >= 0.5).slice(0, MAX_LINES);
-  return { tokens, priced, lines, unpricedCount };
+  const lines = priced.filter((l) => l.valueUsd >= 0.5).slice(0, maxLines);
+  return { tokens, priced, lines, unpricedCount, holdingsPartial };
 }
 
 /** Fill in each line's price 7 days ago (from its top pool's hourly candles). Returns how many lookups failed. */
@@ -123,19 +123,33 @@ function weekTotals(lines: DigestLine[]) {
   return { withHistory, change7dUsd, total7dAgoUsd, change7dPct };
 }
 
+/** KarmaSplit prices up to this many of a wallet's largest tokens (one CoinGecko candle call each). */
+const WEEK_MAX_LINES = 20;
+/** The tokens with a 7-day price must hold at least this share of the wallet's value, or the % doesn't describe it. */
+export const WEEK_MIN_COVERAGE = 0.8;
+
 /**
  * Only the wallet's 7-day change in percent, for KarmaSplit. No safety checks, and no balances leave this function.
- * `partial` is true when CoinGecko failed for part of it (such an answer is never cached).
+ * - `partial`: something could not be read (Token-2022 accounts, or a CoinGecko price), so the % may be wrong.
+ * - `coverage`: the share of the wallet's value (tokens worth $0.50+) that the % is based on. Tokens without a price
+ *   7 days ago (too new) or beyond the largest 20 are not in it.
+ * Such answers are never cached, and with karma on a bill refuses them.
  */
-export async function walletWeekPct(wallet: string): Promise<{ pct: number | null; partial: boolean }> {
-  const { tokens, lines } = await pricedHoldings(wallet);
+export async function walletWeekPct(wallet: string): Promise<{ pct: number | null; partial: boolean; coverage: number }> {
+  const { tokens, priced, lines, holdingsPartial } = await pricedHoldings(wallet, WEEK_MAX_LINES);
   const failed = await addWeekPrices(lines, tokens);
-  const pct = weekTotals(lines).change7dPct;
-  return { pct: pct != null && Number.isFinite(pct) ? Math.round(pct * 10) / 10 : null, partial: failed > 0 };
+  const { withHistory, change7dPct } = weekTotals(lines);
+  const total = priced.filter((l) => l.valueUsd >= 0.5).reduce((s, l) => s + l.valueUsd, 0);
+  const covered = withHistory.reduce((s, l) => s + l.valueUsd, 0);
+  return {
+    pct: change7dPct != null && Number.isFinite(change7dPct) ? Math.round(change7dPct * 10) / 10 : null,
+    partial: holdingsPartial || failed > 0,
+    coverage: total > 0 ? covered / total : 1,
+  };
 }
 
 export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Promise<Digest> {
-  const { tokens, priced, lines, unpricedCount } = await pricedHoldings(wallet);
+  const { tokens, priced, lines, unpricedCount, holdingsPartial } = await pricedHoldings(wallet);
   // Weekly change from the hourly candles of each token's top pool.
   const failedPrices = await addWeekPrices(lines, tokens);
 
@@ -195,6 +209,7 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
   if (piggyOut) summary.push(`Piggy bank "${piggyOut.goal.name}": ${usd(piggyOut.savedUsd)} of ${usd(piggyOut.goal.targetUsd)} (${piggyOut.progressPct.toFixed(0)}%).`);
   if (failedChecks) summary.push(`We could not safety-check ${failedChecks} token(s) this time because CoinGecko did not answer. They count as unknown risk in your grade.`);
   if (failedPrices) summary.push(`We could not get last week's price for ${failedPrices} token(s) this time, so the weekly change leaves them out.`);
+  if (holdingsPartial) summary.push("We could not read this wallet's Token-2022 tokens this time, so some holdings may be missing.");
   if (unpricedCount) summary.push(`${unpricedCount} token(s) in your wallet have no market price (often airdrops or spam). Be careful interacting with them.`);
 
   return {
@@ -213,6 +228,6 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
     summary,
     generatedAt: new Date().toISOString(),
     source: "CoinGecko",
-    partial: failedChecks > 0 || failedPrices > 0,
+    partial: failedChecks > 0 || failedPrices > 0 || holdingsPartial,
   };
 }

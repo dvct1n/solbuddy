@@ -13,13 +13,14 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { getUsdcVndRate } from "./coingecko";
-import { walletWeekPct } from "./digest";
+import { WEEK_MIN_COVERAGE, walletWeekPct } from "./digest";
 import { isValidPubkey, rpc } from "./solana";
 import { getValue, hget, hgetall, hset, hsetnx, incrWithTtl, setEx, tryLock } from "./store";
 import { USDC_MINT } from "./constants";
 import {
   MAX_BILL_VND,
   MAX_PEOPLE,
+  MAX_TITLE,
   MIN_BILL_VND,
   MIN_PEOPLE,
   VND_RATE_MAX,
@@ -53,9 +54,13 @@ export async function underLimit(kind: string, ip: string | null, perHour: numbe
   return n <= perHour;
 }
 
-export type WeekResult = { wallet: string; pct: number | null; ok: boolean };
+/** `reason` says why a wallet's week is not usable: it couldn't be read in full, or too little of it has a price 7 days ago. */
+export type WeekResult = { wallet: string; pct: number | null; ok: boolean; reason?: "read" | "coverage" };
 
-/** One wallet's 7-day change (percent only). Full answers are kept 15 minutes, so preview then create costs one read. */
+/**
+ * One wallet's 7-day change (percent only). Only complete answers are kept (15 minutes), so preview then create costs
+ * one read and a half-read wallet is never served from the cache.
+ */
 export async function weekPct(wallet: string): Promise<WeekResult> {
   const cached = await getValue(WEEK_KEY(wallet)).catch(() => null);
   if (cached) {
@@ -64,12 +69,13 @@ export async function weekPct(wallet: string): Promise<WeekResult> {
   }
   try {
     const r = await walletWeekPct(wallet);
-    if (r.partial) return { wallet, pct: r.pct, ok: false };
+    if (r.partial) return { wallet, pct: r.pct, ok: false, reason: "read" };
+    if (r.coverage < WEEK_MIN_COVERAGE) return { wallet, pct: r.pct, ok: false, reason: "coverage" };
     await setEx(WEEK_KEY(wallet), JSON.stringify({ pct: r.pct }), 900).catch(() => {});
     return { wallet, pct: r.pct, ok: true };
   } catch (e) {
     console.error("split week failed", e instanceof Error ? e.message : e);
-    return { wallet, pct: null, ok: false };
+    return { wallet, pct: null, ok: false, reason: "read" };
   }
 }
 
@@ -86,6 +92,24 @@ export function parseWallets(input: unknown): string[] {
 
 export type CreateInput = { title?: unknown; billVnd?: unknown; karma?: unknown; payer?: unknown; people?: unknown };
 
+const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+
+/**
+ * Every address must be a wallet that can sign: not a token account, a mint or a program. USDC sent to a token
+ * account's own token account could never be moved again. Wallets that hold nothing yet, and multisig vaults (owned
+ * by the System Program), are fine.
+ */
+export async function assertWallets(wallets: string[], names?: string[]) {
+  const infos = await rpc().getMultipleAccountsInfo(wallets.map((w) => new PublicKey(w)));
+  infos.forEach((info, i) => {
+    if (!info) return;
+    const owner = info.owner.toBase58();
+    if (info.executable || owner === TOKEN_PROGRAM.toBase58() || owner === TOKEN_2022) {
+      throw new SplitError(`${names?.[i] || `Person ${i + 1}`}: that address is a token account or a program, not a wallet. Use the wallet address from the wallet app.`);
+    }
+  });
+}
+
 export async function createSplit(input: CreateInput): Promise<Split> {
   const people = Array.isArray(input.people) ? (input.people as { name?: unknown; wallet?: unknown }[]) : [];
   const wallets = parseWallets(people.map((p) => p?.wallet));
@@ -95,8 +119,13 @@ export async function createSplit(input: CreateInput): Promise<Split> {
   }
   const karma = Math.round(Number(input.karma));
   if (!(karma >= 0 && karma <= 100)) throw new SplitError("Karma must be between 0 and 100.");
-  const payer = Number(input.payer);
-  if (!Number.isInteger(payer) || payer < 0 || payer >= wallets.length) throw new SplitError("Pick who paid the bill.");
+  const payer = input.payer;
+  if (typeof payer !== "number" || !Number.isInteger(payer) || payer < 0 || payer >= wallets.length) throw new SplitError("Pick who paid the bill.");
+  const names = wallets.map((_, i) => cleanName(people[i]?.name, `Friend ${i + 1}`));
+  await assertWallets(wallets, names).catch((e) => {
+    if (e instanceof SplitError) throw e;
+    throw new SplitError("We couldn't check the wallets on Solana right now. Please try again.", 502);
+  });
 
   const [rate, weeks] = await Promise.all([getUsdcVndRate(), Promise.all(wallets.map(weekPct))]);
   if (!(rate.vndPerUsdc >= VND_RATE_MIN && rate.vndPerUsdc <= VND_RATE_MAX)) {
@@ -105,14 +134,19 @@ export async function createSplit(input: CreateInput): Promise<Split> {
   // With karma on, a missing weekly change would quietly move money between friends: refuse instead.
   const failed = weeks.findIndex((w) => !w.ok);
   if (karma > 0 && failed >= 0) {
-    throw new SplitError(`We couldn't read ${cleanName(people[failed]?.name, `person ${failed + 1}`)}'s wallet week right now. Try again, or set karma to 0 for an even split.`, 502);
+    throw new SplitError(
+      weeks[failed].reason === "coverage"
+        ? `Most of ${names[failed]}'s wallet has no price from 7 days ago (new tokens), so its week can't be measured. Set karma to 0 for an even split.`
+        : `We couldn't read all of ${names[failed]}'s wallet right now. Try again, or set karma to 0 for an even split.`,
+      weeks[failed].reason === "coverage" ? 400 : 502,
+    );
   }
   const pcts = weeks.map((w) => w.pct);
   const { shareVnd, sharePct } = splitBill(billVnd, pcts, karma);
   const split: Split = {
     v: 1,
     id: bs58.encode(randomBytes(8)),
-    title: cleanName(input.title, "Group bill").slice(0, 40),
+    title: cleanName(input.title, "Group bill", MAX_TITLE),
     createdAt: new Date().toISOString(),
     billVnd,
     vndPerUsdc: rate.vndPerUsdc,
@@ -120,7 +154,7 @@ export async function createSplit(input: CreateInput): Promise<Split> {
     karma,
     payer,
     people: wallets.map((wallet, i) => ({
-      name: cleanName(people[i]?.name, `Friend ${i + 1}`),
+      name: names[i],
       wallet,
       pct7d: pcts[i],
       sharePct: Math.round(sharePct[i] * 10) / 10,
@@ -153,9 +187,6 @@ const ATA_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
 const USDC = new PublicKey(USDC_MINT);
 const ata = (owner: PublicKey) => PublicKey.findProgramAddressSync([owner.toBuffer(), TOKEN_PROGRAM.toBuffer(), USDC.toBuffer()], ATA_PROGRAM)[0];
 
-/** Network fee + priority fee + (if needed) rent for the payee's USDC account, rounded up. */
-export const PAY_FEE_BUFFER_SOL = 0.003;
-
 /**
  * The person's USDC transfer to whoever paid the bill, with the bill's reference key attached (as Solana Pay does), so
  * the payment can be found on chain. Creates the payee's USDC account if they don't have one yet.
@@ -169,18 +200,10 @@ export async function buildPayTx(split: Split, i: number, account: string): Prom
   const src = ata(from);
   const dst = ata(payee);
   const amount = usdcBaseUnits(person.usdc);
-  const [srcBal, lamports, dstInfo] = await Promise.all([
-    conn.getTokenAccountBalance(src).then((b) => BigInt(b.value.amount)).catch(() => 0n),
-    conn.getBalance(from),
-    conn.getAccountInfo(dst),
-  ]);
-  if (srcBal < amount) {
-    // Never say how much the wallet holds: anyone can ask with any address, and KarmaSplit promises not to show balances.
-    throw new SplitError(`This wallet doesn't have the $${person.usdc.toFixed(2)} USDC this share needs. Add USDC first.`);
-  }
-  if (lamports / 1e9 < PAY_FEE_BUFFER_SOL) {
-    throw new SplitError(`This wallet needs about ${PAY_FEE_BUFFER_SOL} SOL for Solana's network fee. Add a little SOL first.`);
-  }
+  // No balance checks here: anyone can call this with any address, and the answer must not tell them whether a wallet
+  // holds enough. The page checks the connected wallet's own balance before asking for this, and wallets simulate the
+  // transaction before signing.
+  const dstInfo = await conn.getAccountInfo(dst);
   const data = Buffer.alloc(10);
   data[0] = 12; // TransferChecked
   data.writeBigUInt64LE(amount, 1);
@@ -229,19 +252,62 @@ function usdcOf(balances: { owner?: string; mint: string; uiTokenAmount: { amoun
   return (balances ?? []).filter((b) => b.owner === owner && b.mint === USDC_MINT).reduce((s, b) => s + BigInt(b.uiTokenAmount.amount), 0n);
 }
 
-/** Looks for a successful transaction that carries the person's reference and moved their share to the payee. */
+/** Pages of 1,000 signatures read per check. 20 pages reach back past 20,000 junk transactions (0.1 SOL of fees). */
+const SIG_PAGE = 1000;
+const MAX_SIG_PAGES = 20;
+/** Transactions opened per share per check. A cursor remembers where the last check stopped. */
+const MAX_TX_PER_CHECK = 25;
+/** Every signature that paid a share, app-wide: one transaction pays one share, never two (not even across bills). */
+const SIG_CLAIMS = "solbuddy:split:sigs";
+
+/** Successful transactions that carry the reference, oldest first (the reference is new, so the payment is early). */
+async function referenceSignatures(reference: PublicKey): Promise<string[]> {
+  const conn = rpc();
+  const all: { signature: string; err: unknown }[] = [];
+  let before: string | undefined;
+  for (let page = 0; page < MAX_SIG_PAGES; page++) {
+    const batch = await conn.getSignaturesForAddress(reference, { limit: SIG_PAGE, before }, "confirmed");
+    all.push(...batch);
+    if (batch.length < SIG_PAGE) break;
+    before = batch[batch.length - 1].signature;
+  }
+  return all.filter((x) => !x.err).map((x) => x.signature).reverse();
+}
+
+/**
+ * Looks for a successful transaction that carries the person's reference and moved their share to the payee.
+ * Anyone can attach a public reference to their own transactions, so:
+ * - a transaction that also carries another share's reference of this bill pays nothing (Solana Pay links carry one);
+ * - a transaction that already paid some other share (on any bill) can't pay this one;
+ * - every transaction is read in order, oldest first, however many junk ones come after the payment.
+ */
 async function findPayment(split: Split, i: number): Promise<Paid | null> {
   const conn = rpc();
   const person = split.people[i];
   const payee = split.people[split.payer].wallet;
-  const sigs = await conn.getSignaturesForAddress(new PublicKey(person.reference), { limit: 10 }, "confirmed");
-  for (const s of sigs.filter((x) => !x.err).reverse()) {
-    const tx = await conn.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
-    if (!tx || tx.meta?.err) continue;
-    const got = usdcOf(tx.meta?.postTokenBalances as any, payee) - usdcOf(tx.meta?.preTokenBalances as any, payee);
-    if (got < usdcBaseUnits(person.usdc)) continue;
-    const signer = tx.transaction.message.accountKeys.find((k) => k.signer)?.pubkey.toBase58() ?? "";
-    return { sig: s.signature, from: signer, at: new Date((tx.blockTime ?? Math.floor(Date.now() / 1000)) * 1000).toISOString() };
+  const otherRefs = new Set(split.people.filter((_, j) => j !== i).map((p) => p.reference));
+  const sigs = await referenceSignatures(new PublicKey(person.reference));
+  const cursorField = `scan:${i}`;
+  const last = await hget(KEY(split.id), cursorField);
+  const start = last ? sigs.indexOf(last) + 1 : 0;
+  const claim = `${split.id}:${i}`;
+  let examined: string | null = null;
+  try {
+    for (const sig of sigs.slice(start, start + MAX_TX_PER_CHECK)) {
+      const tx = await conn.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
+      if (!tx) break; // not served yet: look at it again next time
+      examined = sig;
+      if (tx.meta?.err) continue;
+      const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey.toBase58());
+      if (keys.some((k) => otherRefs.has(k))) continue;
+      const got = usdcOf(tx.meta?.postTokenBalances as any, payee) - usdcOf(tx.meta?.preTokenBalances as any, payee);
+      if (got < usdcBaseUnits(person.usdc)) continue;
+      if (!(await hsetnx(SIG_CLAIMS, sig, claim)) && (await hget(SIG_CLAIMS, sig)) !== claim) continue;
+      const signer = tx.transaction.message.accountKeys.find((k) => k.signer)?.pubkey.toBase58() ?? "";
+      return { sig, from: signer, at: new Date((tx.blockTime ?? Math.floor(Date.now() / 1000)) * 1000).toISOString() };
+    }
+  } finally {
+    if (examined) await hset(KEY(split.id), cursorField, examined).catch(() => {});
   }
   return null;
 }

@@ -12,12 +12,17 @@ export function useActionTx() {
     state: "idle",
   });
 
-  async function run(actionUrl: string, text?: { building?: string; failed?: string }) {
+  async function run(actionUrl: string, text?: { building?: string; failed?: string; precheck?: (wallet: string) => Promise<string | null> }) {
     if (!publicKey) {
       setStatus({ state: "error", msg: "Connect your wallet first (button at the top right)." });
       return;
     }
     try {
+      if (text?.precheck) {
+        setStatus({ state: "working", msg: "Checking your wallet…" });
+        const problem = await text.precheck(publicKey.toBase58());
+        if (problem) return setStatus({ state: "error", msg: problem });
+      }
       setStatus({ state: "working", msg: text?.building ?? "Building the swap…" });
       const j = await getJson<{ transaction: string; message?: string; lastValidBlockHeight?: number | null }>(actionUrl, {
         method: "POST",

@@ -18,7 +18,7 @@ import {
 } from "@/lib/split-core";
 
 type Row = { name: string; wallet: string };
-type Preview = { key: string; vndPerUsdc: number; rateAt: string; results: { pct: number | null; ok: boolean }[] };
+type Preview = { key: string; vndPerUsdc: number; rateAt: string; results: { pct: number | null; ok: boolean; reason?: "read" | "coverage" | null }[] };
 
 /** Big public wallets anyone can look up, so the split can be tried without asking friends for addresses. */
 const DEMO: Row[] = [
@@ -186,7 +186,7 @@ export default function SplitPage() {
                   return (
                     <tr key={i}>
                       <td><b>{r.name || `Friend ${i + 1}`}</b>{i === payer && <span className="chip-mini split-paid-tag">paid the bill</span>}<div className="split-pays-sm muted small">pays {shares.sharePct[i].toFixed(1)}%</div></td>
-                      <td className={pct == null ? "muted" : pct >= 0 ? "up" : "down"}>{live.results[i]?.ok === false ? "couldn't read" : pctText(pct)}</td>
+                      <td className={pct == null ? "muted" : pct >= 0 ? "up" : "down"}>{live.results[i]?.ok === false ? (live.results[i]?.reason === "coverage" ? "too new to measure" : "couldn't read") : pctText(pct)}</td>
                       <td className="col-pays">{shares.sharePct[i].toFixed(1)}%</td>
                       <td className="num">{vnd(shares.shareVnd[i])}</td>
                       <td className="num">{i === payer ? "—" : `$${vndToUsdc(shares.shareVnd[i], live.vndPerUsdc).toFixed(2)}`}</td>
@@ -201,7 +201,13 @@ export default function SplitPage() {
             At full karma, every 1% a wallet gained adds 3% to its share weight; nobody pays less than a fifth of an even share.
             1 USDC = {vnd(live.vndPerUsdc)}.
           </p>
-          {anyFailed && karma > 0 && <p className="error">We couldn't read one wallet's week. Refresh, or set karma to 0 for an even split.</p>}
+          {anyFailed && karma > 0 && (
+            <p className="error">
+              {live.results.some((r) => r.reason === "coverage")
+                ? "Most of one wallet is in tokens with no price from 7 days ago, so its week can't be measured. Set karma to 0 for an even split."
+                : "We couldn't read all of one wallet. Refresh, or set karma to 0 for an even split."}
+            </p>
+          )}
           <button onClick={create} disabled={busy !== null || (anyFailed && karma > 0)}>
             {busy === "create" ? "Making the links…" : "Create payment links"}
           </button>

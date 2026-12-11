@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { actionError, actionJson, optionsResponse, type ActionGetResponse } from "@/lib/actions";
-import { SplitError, buildPayTx, getPaid, getSplit } from "@/lib/split";
+import { SplitError, buildPayTx, getPaid, getSplit, underLimit } from "@/lib/split";
 import { vnd } from "@/lib/split-core";
 import { APP_URL } from "@/lib/constants";
 
@@ -46,6 +46,8 @@ export async function POST(req: NextRequest) {
   } catch {
     return actionError("Invalid 'account' in request body");
   }
+  const ip = req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  if (!(await underLimit("pay", ip, 60))) return actionError("Too many payment requests from your connection this hour. Please wait a bit.", 429);
   try {
     const paid = (await getPaid(r.split.id))[r.i];
     if (paid) return actionError("This share is already paid.", 409);

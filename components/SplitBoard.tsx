@@ -1,9 +1,15 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useConnection } from "@solana/wallet-adapter-react";
+import { PublicKey } from "@solana/web3.js";
 import Icon from "./Icon";
 import TxStatus from "./TxStatus";
 import { useActionTx } from "./useActionTx";
 import { pctText, vnd, type Paid, type Split } from "@/lib/split-core";
+
+const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+/** Network fee + priority fee + a USDC account for the receiver if they have none yet. */
+const FEE_SOL = 0.003;
 
 type Pay = { url: string; qr: string } | null;
 
@@ -61,7 +67,26 @@ export default function SplitBoard({ split, pay, initialPaid, focus, appUrl }: {
 function PersonCard({ split, i, pay, paid, focused, appUrl, onPaid }: { split: Split; i: number; pay: Pay; paid?: Paid; focused: boolean; appUrl: string; onPaid: () => void }) {
   const p = split.people[i];
   const tx = useActionTx();
+  const { connection } = useConnection();
   const isPayer = i === split.payer;
+
+  /**
+   * Checks the connected wallet's own balance (nobody else's) before building the payment, so a short wallet gets a
+   * plain message. The server never answers balance questions. If this read fails, the wallet app's own check speaks.
+   */
+  async function precheck(wallet: string): Promise<string | null> {
+    if (wallet === split.people[split.payer].wallet) return "This wallet is the one that paid the bill, so it has nothing to send.";
+    try {
+      const pk = new PublicKey(wallet);
+      const [lamports, accs] = await Promise.all([connection.getBalance(pk), connection.getParsedTokenAccountsByOwner(pk, { mint: new PublicKey(USDC_MINT) })]);
+      const usdc = accs.value.reduce((s, a) => s + Number((a.account.data as any).parsed?.info?.tokenAmount?.uiAmountString ?? 0), 0);
+      if (usdc + 1e-9 < p.usdc) return `Your wallet has $${usdc.toFixed(2)} USDC. This share needs $${p.usdc.toFixed(2)} USDC. Add USDC first.`;
+      if (lamports / 1e9 < FEE_SOL) return `Your wallet has ${(lamports / 1e9).toFixed(4)} SOL. Solana needs about ${FEE_SOL} SOL for the network fee. Add a little SOL first.`;
+    } catch {
+      /* no answer from the RPC: let the wallet app simulate it */
+    }
+    return null;
+  }
 
   useEffect(() => {
     if (tx.status.state === "done") onPaid();
@@ -94,7 +119,7 @@ function PersonCard({ split, i, pay, paid, focused, appUrl, onPaid }: { split: S
         pay && (
           <>
             <div className="split-actions">
-              <button disabled={tx.status.state === "working"} onClick={() => tx.run(`/api/actions/split?id=${split.id}&p=${i}`, { building: "Preparing the payment…", failed: "The payment failed on Solana. No USDC was sent; only the network fee was used." })}>
+              <button disabled={tx.status.state === "working"} onClick={() => tx.run(`/api/actions/split?id=${split.id}&p=${i}`, { building: "Preparing the payment…", failed: "The payment failed on Solana. No USDC was sent; only the network fee was used.", precheck })}>
                 {tx.connected ? `Pay $${p.usdc.toFixed(2)} USDC` : "Connect wallet to pay"}
               </button>
               <a className="button secondary" href={pay.url}>Open in wallet app</a>

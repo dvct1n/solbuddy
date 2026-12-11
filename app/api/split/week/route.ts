@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SplitError, parseWallets, underLimit, weekPct } from "@/lib/split";
+import { SplitError, assertWallets, parseWallets, underLimit, weekPct } from "@/lib/split";
 import { CoinGeckoError, getUsdcVndRate } from "@/lib/coingecko";
 
 export const maxDuration = 60;
@@ -14,9 +14,13 @@ export async function POST(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as { wallets?: unknown };
     const wallets = parseWallets(body.wallets);
     if (!(await underLimit("week", ip, 30))) throw new SplitError("Too many previews from your connection this hour. Please wait a bit.", 429);
+    await assertWallets(wallets).catch((e) => {
+      if (e instanceof SplitError) throw e;
+      throw new SplitError("We couldn't check the wallets on Solana right now. Please try again.", 502);
+    });
     const [rate, results] = await Promise.all([getUsdcVndRate(), Promise.all(wallets.map(weekPct))]);
     return NextResponse.json(
-      { vndPerUsdc: rate.vndPerUsdc, rateAt: rate.at, results: results.map((r) => ({ pct: r.pct, ok: r.ok })), source: "CoinGecko" },
+      { vndPerUsdc: rate.vndPerUsdc, rateAt: rate.at, results: results.map((r) => ({ pct: r.pct, ok: r.ok, reason: r.reason ?? null })), source: "CoinGecko" },
       { headers: { "cache-control": "no-store" } },
     );
   } catch (e) {

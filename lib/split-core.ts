@@ -2,6 +2,7 @@
 // Pure functions only, shared by the /split page (live preview) and the server (the amounts it freezes).
 
 export const MIN_PEOPLE = 2;
+export const MAX_TITLE = 40;
 export const MAX_PEOPLE = 6;
 export const MIN_BILL_VND = 10_000;
 export const MAX_BILL_VND = 100_000_000;
@@ -61,15 +62,14 @@ export function karmaLabel(karma: number): string {
 export const vnd = (n: number) => `${Math.round(n).toLocaleString("en-US")}₫`;
 export const pctText = (p: number | null) => (p == null || !Number.isFinite(p) ? "no data" : `${p >= 0 ? "+" : ""}${p.toFixed(1)}%`);
 
-/** Names are shown on the shared bill page and in wallet apps: plain text, short. */
-export function cleanName(s: unknown, fallback: string): string {
+/** Names and titles are shown on the shared bill page and in wallet apps: plain text, short (24 characters by default). */
+export function cleanName(s: unknown, fallback: string, max = 24): string {
   const t = String(s ?? "")
     .normalize("NFKC")
     .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, "")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 24);
-  return t || fallback;
+    .trim();
+  return [...t].slice(0, max).join("").trim() || fallback;
 }
 
 export type SplitPerson = {

@@ -20,14 +20,21 @@ export function isValidPubkey(s: string): boolean {
 
 export type Holding = { mint: string; amount: number };
 
-/** Read a wallet's SOL + SPL token balances directly from Solana mainnet. */
-export async function getWalletHoldings(owner: string): Promise<Holding[]> {
+/**
+ * Read a wallet's SOL + SPL token balances directly from Solana mainnet. `partial` is true when the Token-2022 read
+ * failed: the wallet may hold tokens we could not see, so callers must not treat the result as the whole wallet.
+ */
+export async function getWalletHoldings(owner: string): Promise<{ holdings: Holding[]; partial: boolean }> {
   const conn = rpc();
   const pk = new PublicKey(owner);
+  let partial = false;
   const [lamports, classic, t22] = await Promise.all([
     conn.getBalance(pk),
     conn.getParsedTokenAccountsByOwner(pk, { programId: TOKEN_PROGRAM }),
-    conn.getParsedTokenAccountsByOwner(pk, { programId: TOKEN_2022_PROGRAM }).catch(() => ({ value: [] as any[] })),
+    conn.getParsedTokenAccountsByOwner(pk, { programId: TOKEN_2022_PROGRAM }).catch(() => {
+      partial = true;
+      return { value: [] as any[] };
+    }),
   ]);
   const byMint = new Map<string, number>();
   for (const acc of [...classic.value, ...t22.value]) {
@@ -38,7 +45,7 @@ export async function getWalletHoldings(owner: string): Promise<Holding[]> {
   }
   const sol = lamports / LAMPORTS_PER_SOL;
   if (sol > 0) byMint.set(SOL_MINT, (byMint.get(SOL_MINT) ?? 0) + sol);
-  return [...byMint.entries()].map(([mint, amount]) => ({ mint, amount }));
+  return { holdings: [...byMint.entries()].map(([mint, amount]) => ({ mint, amount })), partial };
 }
 
 /** SOL and one SPL token's balance (UI units) of a wallet, for "enough funds?" checks before building a transaction. */
