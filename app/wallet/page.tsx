@@ -8,6 +8,10 @@ import ShareRow from "@/components/ShareRow";
 import Icon from "@/components/Icon";
 import { avoidedThisWeek, type CheckLogEntry } from "@/components/checkLog";
 import { APP_URL } from "@/lib/constants";
+import { getJson } from "@/components/friendly";
+
+/** A large public wallet with many tokens, so anyone can see a real digest without connecting a wallet. */
+const DEMO_WALLET = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
 
 const BOT = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME;
 
@@ -30,6 +34,8 @@ function WalletDigest() {
   }, [publicKey, address]);
 
   async function load(a: string) {
+    if (!a.trim()) return;
+    setAddress(a.trim());
     setLoading(true);
     setErr(null);
     setD(null);
@@ -41,13 +47,11 @@ function WalletDigest() {
         qs.set("pmint", g.mint); qs.set("psymbol", g.symbol); qs.set("pname", g.name);
         qs.set("ptarget", String(g.targetUsd)); qs.set("pweekly", String(g.weeklyUsd));
       }
-      const res = await fetch(`/api/digest?${qs}`);
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error);
+      const j = await getJson<Digest>(`/api/digest?${qs}`, undefined, 45_000);
       setD(j);
       setAvoided(avoidedThisWeek(new Set((j as Digest).lines.map((l) => l.mint))));
-    } catch (e: any) {
-      setErr(e.message);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -68,9 +72,36 @@ function WalletDigest() {
           <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Wallet address" aria-label="Solana wallet address" />
           <button disabled={loading || !address}>{loading ? "Reading…" : "Show my week"}</button>
         </form>
+        <p className="examples">
+          <span>No wallet handy?</span>
+          <button type="button" className="chip" disabled={loading} onClick={() => load(DEMO_WALLET)}>Try a demo wallet</button>
+          {publicKey && address !== publicKey.toBase58() && (
+            <button type="button" className="chip" disabled={loading} onClick={() => load(publicKey.toBase58())}>Use my connected wallet</button>
+          )}
+        </p>
       </section>
-      {err && <p className="error" role="alert">{err}</p>}
-      {d && (
+      {err && (
+        <div className="error-box" role="alert">
+          <p>{err}</p>
+          <button className="secondary" onClick={() => load(address)}>Try again</button>
+        </div>
+      )}
+      {loading && (
+        <section className="card skeleton" aria-busy="true" aria-label="Reading the wallet">
+          <div className="sk-grid">{Array.from({ length: 2 }, (_, i) => <span key={i} className="sk sk-box" />)}</div>
+          <span className="sk sk-line" style={{ width: "70%" }} />
+          <span className="sk sk-line" style={{ width: "50%" }} />
+          {Array.from({ length: 4 }, (_, i) => <span key={i} className="sk sk-line" style={{ width: "100%" }} />)}
+          <p className="muted small">Reading balances from Solana and prices from CoinGecko…</p>
+        </section>
+      )}
+      {d && d.lines.length === 0 && (
+        <section className="card">
+          <h3>This wallet is empty</h3>
+          <p className="muted">We found no SOL or tokens in it. Send it a little SOL, or <a href="/">check a token</a> before you buy your first one.</p>
+        </section>
+      )}
+      {d && d.lines.length > 0 && (
         <section className="card">
           <div className="stats big">
             <div><span>Wallet value</span><b>{fmt(d.totalUsd)}</b></div>

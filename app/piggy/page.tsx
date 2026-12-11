@@ -6,6 +6,7 @@ import { useActionTx } from "@/components/useActionTx";
 import Icon from "@/components/Icon";
 import { MAX_WEEKLY_USD, MIN_WEEKLY_USD, blinkUrl } from "@/lib/constants";
 import type { SafetyReport } from "@/lib/safety";
+import { getJson } from "@/components/friendly";
 
 type Goal = { name: string; mint: string; symbol: string; weeklyUsd: number; targetUsd: number; createdAt: string };
 const KEY = "solbuddy:piggy";
@@ -30,7 +31,7 @@ export default function Piggy() {
 
   useEffect(() => {
     if (!goal) return;
-    fetch(`/api/safety?token=${goal.mint}`).then((r) => r.json()).then((j) => !j.error && setCheck(j));
+    fetch(`/api/safety?token=${goal.mint}`).then((r) => r.json()).then((j) => !j.error && setCheck(j)).catch(() => {});
   }, [goal]);
 
   async function create(e: React.FormEvent) {
@@ -41,9 +42,7 @@ export default function Piggy() {
       const weekly = Number(form.weeklyUsd);
       if (!(weekly >= MIN_WEEKLY_USD && weekly <= MAX_WEEKLY_USD)) throw new Error(`The weekly amount must be between $${MIN_WEEKLY_USD} and $${MAX_WEEKLY_USD}.`);
       if (!(Number(form.targetUsd) > 0)) throw new Error("Set a goal amount above $0.");
-      const res = await fetch(`/api/safety?token=${encodeURIComponent(form.token)}`);
-      const r = await res.json();
-      if (!res.ok) throw new Error(r.error);
+      const r = await getJson<SafetyReport>(`/api/safety?token=${encodeURIComponent(form.token)}`);
       if (r.verdict === "high-risk") throw new Error(`${r.symbol} failed the safety check (score ${r.score}/100). Pick a safer token for your savings.`);
       const g: Goal = {
         name: form.name, mint: r.address, symbol: r.symbol,

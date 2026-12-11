@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getJson } from "./friendly";
 import { useRouter, useSearchParams } from "next/navigation";
 import SafetyCard from "./SafetyCard";
 import TxStatus from "./TxStatus";
@@ -19,23 +20,28 @@ export default function Checker() {
   const [loading, setLoading] = useState(false);
   const [amount, setAmount] = useState("0.1");
   const tx = useActionTx();
+  const last = useRef<{ q: string; ctl: AbortController } | null>(null);
 
   async function check(q: string) {
     if (!q.trim()) return;
+    // A newer check replaces an older one, so a slow answer can never overwrite the token you asked about last.
+    last.current?.ctl.abort();
+    const ctl = new AbortController();
+    last.current = { q: q.trim(), ctl };
     setLoading(true);
     setError(null);
     setReport(null);
     router.replace(`/?token=${encodeURIComponent(q.trim())}#check`, { scroll: false });
     try {
-      const res = await fetch(`/api/safety?token=${encodeURIComponent(q.trim())}`);
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error);
+      const j = await getJson<SafetyReport>(`/api/safety?token=${encodeURIComponent(q.trim())}`, { signal: ctl.signal });
+      if (ctl.signal.aborted) return;
       setReport(j);
       logCheck({ mint: j.address, symbol: j.symbol, verdict: j.verdict, score: j.score });
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
     } finally {
-      setLoading(false);
+      if (!ctl.signal.aborted) setLoading(false);
     }
   }
 
@@ -73,7 +79,13 @@ export default function Checker() {
         </p>
       </section>
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && (
+        <div className="error-box" role="alert">
+          <p>{error}</p>
+          {last.current && <button className="secondary" onClick={() => check(last.current!.q)}>Try again</button>}
+        </div>
+      )}
+      {loading && <SafetySkeleton />}
 
 
       {report && (
@@ -117,5 +129,18 @@ export default function Checker() {
         </>
       )}
     </>
+  );
+}
+
+/** Placeholder with the shape of the result card, shown while CoinGecko data loads. */
+function SafetySkeleton() {
+  return (
+    <section className="card skeleton" aria-busy="true" aria-label="Checking the token">
+      <div className="sk-row"><span className="sk sk-circle" /><span className="sk sk-line" style={{ width: "40%" }} /><span className="sk sk-score" /></div>
+      <span className="sk sk-line" style={{ width: "85%" }} />
+      <span className="sk sk-line" style={{ width: "60%" }} />
+      <div className="sk-grid">{Array.from({ length: 6 }, (_, i) => <span key={i} className="sk sk-box" />)}</div>
+      <p className="muted small">Reading live CoinGecko onchain data…</p>
+    </section>
   );
 }

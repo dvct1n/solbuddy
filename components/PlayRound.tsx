@@ -1,4 +1,5 @@
 "use client";
+import { getJson, walletError } from "./friendly";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -60,19 +61,22 @@ export default function PlayRound({ round, closesAt, tokens, serverNow }: { roun
     setError(null);
     try {
       const from = nextHour(nowS() + 60);
-      const sig = await signMessage(new TextEncoder().encode(pickMessage(round, wallet, mints, picks, from)));
-      const res = await fetch("/api/play", {
+      let sig: Uint8Array;
+      try {
+        sig = await signMessage(new TextEncoder().encode(pickMessage(round, wallet, mints, picks, from)));
+      } catch (e) {
+        throw new Error(walletError(e));
+      }
+      const j = await getJson<{ entry: MyEntry }>("/api/play", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ round, wallet, picks, signature: bs58.encode(sig), start: from }),
       });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error ?? "Could not save your picks");
       try { localStorage.setItem(saved(round, wallet), JSON.stringify(j.entry.picks)); } catch {}
       setEntry(j.entry);
       setState("idle");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Signing was cancelled");
+      setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
       setState("error");
     }
   }

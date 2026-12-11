@@ -8,6 +8,16 @@ function headers(): Record<string, string> {
   return h;
 }
 
+/** Jupiter's answer in plain words; the raw body stays in the server log. */
+async function jupError(step: "quote" | "swap", res: Response): Promise<Error> {
+  const body = (await res.text()).slice(0, 300);
+  console.error(`jupiter ${step} ${res.status}`, body);
+  if (/NO_ROUTE|COULD_NOT_FIND_ANY_ROUTE|NOT_TRADABLE|TOKEN_NOT_TRADABLE/i.test(body))
+    return new Error("Jupiter can't find a way to buy this token right now: there may not be enough liquidity. Try a smaller amount or another token.");
+  if (res.status === 429) return new Error("Lots of swaps are being built right now. Please try again in a few seconds.");
+  return new Error("Jupiter couldn't build this swap right now. Please try again.");
+}
+
 export type JupQuote = { inAmount: string; outAmount: string; priceImpactPct: string; [k: string]: unknown };
 
 export async function getQuote(params: {
@@ -24,7 +34,7 @@ export async function getQuote(params: {
     restrictIntermediateTokens: "true",
   });
   const res = await fetch(`${BASE}/quote?${qs}`, { headers: headers(), cache: "no-store" });
-  if (!res.ok) throw new Error(`Jupiter quote failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw await jupError("quote", res);
   return res.json();
 }
 
@@ -42,7 +52,7 @@ export async function buildSwapTransaction(quote: JupQuote, userPublicKey: strin
       prioritizationFeeLamports: "auto",
     }),
   });
-  if (!res.ok) throw new Error(`Jupiter swap failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw await jupError("swap", res);
   const j = (await res.json()) as { swapTransaction: string };
   return j.swapTransaction;
 }

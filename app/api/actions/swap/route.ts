@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { PublicKey } from "@solana/web3.js";
+import { LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
+import { rpc } from "@/lib/solana";
 import { actionError, actionJson, optionsResponse, type ActionGetResponse } from "@/lib/actions";
 import { checkToken } from "@/lib/safety";
 import { buildSwapTransaction, getQuote } from "@/lib/jupiter";
@@ -7,6 +8,9 @@ import { APP_URL, SOL_MINT, isLikelyMint } from "@/lib/constants";
 import { usd } from "@/lib/scoring";
 
 export const OPTIONS = optionsResponse;
+
+/** Network fee, priority fee and a new token account rent (~0.002 SOL), rounded up. */
+const FEE_BUFFER_SOL = 0.005;
 
 const ICON: Record<string, string> = { "looks-ok": "🟢", "be-careful": "🟡", "high-risk": "🔴" };
 
@@ -70,6 +74,14 @@ export async function POST(req: NextRequest) {
     // Re-check at signing time so a stale Blink can never buy a token that has since turned dangerous.
     const r = await checkToken(mint);
     if (r.verdict === "high-risk") return actionError(`${r.symbol} looks high-risk right now, so SolBuddy will not build this swap.`, 403);
+    // A wallet without enough SOL would only get a cryptic simulation error from the wallet app: say it plainly.
+    const balance = await rpc().getBalance(new PublicKey(account)).then((l) => l / LAMPORTS_PER_SOL).catch(() => null);
+    if (balance != null && balance < amount + FEE_BUFFER_SOL) {
+      return actionError(
+        `This wallet has ${balance.toFixed(4)} SOL. Buying with ${amount} SOL needs about ${(amount + FEE_BUFFER_SOL).toFixed(3)} SOL including network fees. Add SOL or try a smaller amount.`,
+        400,
+      );
+    }
     const quote = await getQuote({ inputMint: SOL_MINT, outputMint: mint, amount: BigInt(Math.round(amount * 1e9)) });
     const transaction = await buildSwapTransaction(quote, account);
     return actionJson({
@@ -78,6 +90,6 @@ export async function POST(req: NextRequest) {
       message: `Swapping ${amount} SOL for ${r.symbol} via Jupiter (safety score ${r.score}/100).`,
     });
   } catch (e: any) {
-    return actionError(`Could not build the swap: ${e?.message ?? e}`, 502);
+    return actionError(e?.message ?? "Could not build the swap. Please try again.", 502);
   }
 }

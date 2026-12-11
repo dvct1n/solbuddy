@@ -16,21 +16,45 @@ export class CoinGeckoError extends Error {
   }
 }
 
+const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * GET one CoinGecko path. Responses are cached by Next (per URL, `revalidateSeconds`), so many people checking the same
+ * token cost one API call. A rate limit (429) or a CoinGecko hiccup (5xx, timeout) is retried twice with backoff
+ * before the error reaches the page.
+ */
 async function cg<T>(path: string, revalidateSeconds = 60): Promise<T> {
   const key = process.env.COINGECKO_API_KEY;
   if (!key) throw new CoinGeckoError("COINGECKO_API_KEY is not set", 500);
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { [KEY_HEADER]: key, accept: "application/json" },
-    next: { revalidate: revalidateSeconds },
-  });
-  if (!res.ok) {
-    // Keep the upstream body out of the message: these messages can reach the page.
-    throw new CoinGeckoError(
-      res.status === 404 ? "CoinGecko has no data for this token." : res.status === 429 ? "CoinGecko rate limit reached, try again in a minute." : `CoinGecko returned an error (${res.status}).`,
-      res.status,
-    );
+  let status = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await sleep(attempt * (status === 429 ? 1200 : 600) + Math.random() * 300);
+    let res: Response;
+    try {
+      res = await fetch(`${BASE}${path}`, {
+        headers: { [KEY_HEADER]: key, accept: "application/json" },
+        next: { revalidate: revalidateSeconds },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      status = 504; // network error or timeout: retried once, so a slow CoinGecko can't stall a run for long
+      if (attempt >= 1) break;
+      continue;
+    }
+    if (res.ok) return (await res.json()) as T;
+    status = res.status;
+    if (!RETRY_STATUS.has(status)) break;
   }
-  return (await res.json()) as T;
+  // Keep the upstream body out of the message: these messages can reach the page.
+  throw new CoinGeckoError(
+    status === 404
+      ? "CoinGecko has no data for this token."
+      : status === 429
+        ? "Lots of people are checking tokens right now. Please try again in a minute."
+        : "CoinGecko didn't answer in time. Please try again.",
+    status,
+  );
 }
 
 /**
@@ -151,18 +175,6 @@ export async function getTokensMulti(
     for (const p of r.included ?? []) if (p.type === "pool") pools.set(p.id, toPool(p));
   }
   return { tokens, pools };
-}
-
-/** Top holders (Analyst plan and above): /onchain/networks/solana/tokens/{address}/top_holders */
-export async function getTopHolders(
-  address: string,
-  count = 10,
-): Promise<{ rank: number; address: string; label: string | null; percentage: string }[]> {
-  const r = await cg<{ data: { attributes: { holders: any[] } } }>(
-    `/onchain/networks/solana/tokens/${safeAddress(address)}/top_holders?holders=${Math.max(1, Math.min(50, Math.floor(count)))}`,
-    600,
-  );
-  return r.data.attributes.holders;
 }
 
 export type Candle = [number, number, number, number, number, number];
@@ -318,8 +330,3 @@ export async function getEstablishedSolanaPools(page = 1, minAgeHours = 72, minL
 export function tokenIdToAddress(id: string): string {
   return id.replace(/^solana_/, "");
 }
-
-export const COINGECKO_ATTRIBUTION = {
-  text: "Data provided by CoinGecko",
-  url: "https://www.coingecko.com/en/api",
-};

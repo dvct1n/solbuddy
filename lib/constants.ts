@@ -10,6 +10,8 @@ export const EXAMPLES: { symbol: string; mint: string }[] = [
   { symbol: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
   { symbol: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
   { symbol: "USDC", mint: USDC_MINT },
+  // A token that crashed (Feb 2025), so a first-time visitor sees what a red result and a blocked buy look like.
+  { symbol: "LIBRA (rugged)", mint: "Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU" },
 ];
 
 /** Limits for one DCA / piggy-bank buy. The DCA Action enforces the same range. */

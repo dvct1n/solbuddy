@@ -5,6 +5,26 @@ import Icon from "./Icon";
 
 const VERDICT_LABEL = { "looks-ok": "Looks OK", "be-careful": "Be careful", "high-risk": "High risk" } as const;
 const STATUS_LABEL = { ok: "Passed", warn: "Warning", bad: "Failed", unknown: "No data" } as const;
+/** What a newcomer should do, in one line, for each verdict. */
+const ADVICE = {
+  "looks-ok": "No red flags today. Prices can still fall, so only buy what you can afford to lose.",
+  "be-careful": "If you buy, use a small amount you can afford to lose, and check again before adding more.",
+  "high-risk": "Don't buy. If you already hold it, don't add more. SolBuddy won't build a swap for it.",
+} as const;
+const ORDER = { bad: 0, warn: 1, unknown: 2, ok: 3 } as const;
+
+type CheckItem = SafetyReport["checks"][number];
+function CheckRow({ c }: { c: CheckItem }) {
+  return (
+    <li className={`check ${c.status}`}>
+      <span className="icon"><Icon name={c.status} size={20} label={STATUS_LABEL[c.status]} /></span>
+      <div>
+        <b>{c.title}</b> {c.value && <span className="muted">· {c.value}</span>}
+        <p>{c.explain}</p>
+      </div>
+    </li>
+  );
+}
 
 function fmtUsd(n: number | null) {
   if (n == null) return "n/a";
@@ -16,6 +36,9 @@ function fmtUsd(n: number | null) {
 }
 
 export default function SafetyCard({ r }: { r: SafetyReport }) {
+  const sorted = [...r.checks].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
+  const issues = sorted.filter((c) => c.status !== "ok");
+  const passed = sorted.filter((c) => c.status === "ok");
   return (
     <section className={`card verdict-${r.verdict}`}>
       <div className="token-head">
@@ -32,6 +55,7 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
         </div>
       </div>
       <p className="headline">{r.headline}</p>
+      <p className={`advice advice-${r.verdict}`}><b>What to do:</b> {ADVICE[r.verdict]}</p>
       {r.launch != null && (
         <p className="launch-line" role="note">
           <b>Launch score {r.launch}/100</b>: how this launch compares with other brand-new tokens (issuer powers, holder spread,
@@ -60,17 +84,20 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
         <div><span>Holders</span><b>{r.holderCount?.toLocaleString() ?? "n/a"}</b></div>
       </div>
 
-      <ul className="checks">
-        {r.checks.map((c) => (
-          <li key={c.id} className={`check ${c.status}`}>
-            <span className="icon"><Icon name={c.status} size={20} label={STATUS_LABEL[c.status]} /></span>
-            <div>
-              <b>{c.title}</b> {c.value && <span className="muted">· {c.value}</span>}
-              <p>{c.explain}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {/* Problems first; the checks that passed fold away so the answer stays short. */}
+      {issues.length > 0 && (
+        <ul className="checks">
+          {issues.map((c) => <CheckRow key={c.id} c={c} />)}
+        </ul>
+      )}
+      {passed.length > 0 && (
+        <details className="passed-checks" open={issues.length === 0}>
+          <summary>{passed.length} {passed.length === 1 ? "check" : "checks"} passed</summary>
+          <ul className="checks">
+            {passed.map((c) => <CheckRow key={c.id} c={c} />)}
+          </ul>
+        </details>
+      )}
       <Attribution at={r.fetchedAt} />
     </section>
   );
