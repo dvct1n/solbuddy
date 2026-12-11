@@ -37,6 +37,8 @@ export type Digest = {
   summary: string[];
   generatedAt: string;
   source: "CoinGecko";
+  /** True when CoinGecko failed for part of the digest (a safety check or last week's price): never cached. */
+  partial?: boolean;
 };
 
 const MAX_LINES = 10;
@@ -47,7 +49,7 @@ const MAX_LINES = 10;
  * "now − 7 days". No trades since then means the price was still that close. 200 candles always reach back
  * 7 days (a week has only 168 hours), so a missing value means the pool is younger than 7 days.
  */
-async function sevenDayAgoPrice(mint: string, poolId: string | undefined, nowSec: number): Promise<number | null> {
+async function sevenDayAgoPrice(mint: string, poolId: string | undefined, nowSec: number): Promise<number | null | "failed"> {
   if (!poolId) return null;
   try {
     const candles = await getPoolOhlcv(poolId, mint, "hour", 200, 1800);
@@ -56,7 +58,7 @@ async function sevenDayAgoPrice(mint: string, poolId: string | undefined, nowSec
     const close = ref?.[4];
     return close != null && Number.isFinite(close) && close > 0 ? close : null;
   } catch {
-    return null;
+    return "failed";
   }
 }
 
@@ -91,11 +93,13 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
   const lines = priced.filter((l) => l.valueUsd >= 0.5).slice(0, MAX_LINES);
 
   // Weekly change from daily candles of each token's top pool.
+  let failedPrices = 0;
   await Promise.all(
     lines.map(async (l) => {
       const poolId = (tokens.get(l.mint) as any)?._topPoolIds?.[0];
       const p7 = await sevenDayAgoPrice(l.mint, poolId, Math.floor(Date.now() / 1000));
-      if (p7 != null) {
+      if (p7 === "failed") failedPrices++;
+      else if (p7 != null) {
         l.price7dAgoUsd = p7;
         l.change7dUsd = l.amount * (l.priceUsd - p7);
         l.change7dPct = ((l.priceUsd - p7) / p7) * 100;
@@ -162,6 +166,7 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
   for (const w of warnings) summary.push(`Warning: ${w.symbol} looks high-risk. ${w.reason}`);
   if (piggyOut) summary.push(`Piggy bank "${piggyOut.goal.name}": ${usd(piggyOut.savedUsd)} of ${usd(piggyOut.goal.targetUsd)} (${piggyOut.progressPct.toFixed(0)}%).`);
   if (failedChecks) summary.push(`We could not safety-check ${failedChecks} token(s) this time because CoinGecko did not answer. They count as unknown risk in your grade.`);
+  if (failedPrices) summary.push(`We could not get last week's price for ${failedPrices} token(s) this time, so the weekly change leaves them out.`);
   if (unpricedCount) summary.push(`${unpricedCount} token(s) in your wallet have no market price (often airdrops or spam). Be careful interacting with them.`);
 
   return {
@@ -180,5 +185,6 @@ export async function buildDigest(wallet: string, piggy?: PiggyGoal | null): Pro
     summary,
     generatedAt: new Date().toISOString(),
     source: "CoinGecko",
+    partial: failedChecks > 0 || failedPrices > 0,
   };
 }

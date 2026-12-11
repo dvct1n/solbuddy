@@ -207,7 +207,7 @@ test("isDay rejects dates that don't exist", () => {
 });
 
 test("skip rules: real stablecoins and tokenized stocks only, never ordinary names", () => {
-  for (const [sym, name] of [["USDC", "USD Coin"], ["USD1", "World Liberty Financial USD"], ["USDG", "Global Dollar"], ["PYUSD", "PayPal USD"], ["EURC", "EURC"], ["USDe", "Ethena USDe"]])
+  for (const [sym, name] of [["USDC", "USD Coin"], ["USD1", "World Liberty Financial USD"], ["USDG", "Global Dollar"], ["PYUSD", "PayPal USD"], ["USDe", "Ethena USDe"]])
     assert.equal(looksLikeStablecoin(sym, name, 1.0), true, sym);
   for (const [sym, name] of [["NEURO", "Neuro Agent"], ["EUREKA", "Eureka"], ["MUSDOG", "Musdog"], ["AMATEUR", "Amateur Hour"], ["STABLEX", "Stablex Cat"]])
     assert.equal(looksLikeStablecoin(sym, name, 1.0), false, sym);
@@ -216,6 +216,9 @@ test("skip rules: real stablecoins and tokenized stocks only, never ordinary nam
   assert.equal(looksLikeStablecoin("EURC", "Euro Coin", 1.17), true);
   assert.equal(looksLikeStablecoin("EUREKA", "Eureka", 1.08), false);
   assert.equal(looksLikeStablecoin("USDC", "USD Coin", 1.08), false);
+  for (const [sym, name, price] of [["EUROCAT", "Euro Cat", 1.0], ["ESHIB", "Euro Shiba", 1.34], ["EURO", "Euro Pepe", 1.02], ["EURO", "EURO", 1.3], ["DOGE2", "Dollar Doge", 1.0]] as const)
+    assert.equal(looksLikeStablecoin(sym, name, price), false, `${sym} ${name} ${price}`);
+  assert.equal(looksLikeStablecoin("EUROe", "EUROe Stablecoin", 1.12), true);
   assert.equal(isTokenizedStock("Apple xStock AAPLx / USDC"), true);
   assert.equal(isTokenizedStock("Tesla (Ondo Tokenized Stock)"), true);
   assert.equal(isTokenizedStock("Tokenized Cat Coin"), false);

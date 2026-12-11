@@ -38,19 +38,31 @@ const num = (v: unknown): number | null => {
 
 /** Resolve "JUP" or a mint address to a mint address using CoinGecko onchain search. */
 export async function resolveMint(query: string): Promise<string | null> {
+  return (await resolveMintDetailed(query)).mint;
+}
+
+/**
+ * Like resolveMint, and says whether the answer is a fallback guess: when CoinGecko's coin search failed, the token is
+ * picked from pool names, which a look-alike can win. Such an answer must not be cached for everyone.
+ */
+export async function resolveMintDetailed(query: string): Promise<{ mint: string | null; guessed: boolean }> {
   const q = query.trim();
-  if (isLikelyMint(q)) return q;
+  if (isLikelyMint(q)) return { mint: q, guessed: false };
   const sym = q.replace(/^\$/, "").toUpperCase();
-  if (sym === "SOL") return SOL_MINT;
-  if (sym === "USDC") return USDC_MINT;
+  if (sym === "SOL") return { mint: SOL_MINT, guessed: false };
+  if (sym === "USDC") return { mint: USDC_MINT, guessed: false };
   // 1) A coin listed on CoinGecko with this symbol: avoids look-alike scam tokens with the same ticker.
-  const listed = await findListedSolanaMint(q.replace(/^\$/, "")).catch(() => null);
-  if (listed) return listed;
+  let searchFailed = false;
+  const listed = await findListedSolanaMint(q.replace(/^\$/, "")).catch(() => {
+    searchFailed = true;
+    return null;
+  });
+  if (listed) return { mint: listed, guessed: false };
   // 2) Otherwise the most liquid Solana pool whose name starts with the symbol, e.g. "JUP / SOL".
   const pools = await searchSolanaPools(q);
   const sorted = [...pools].sort((a, b) => (num(b.reserve_in_usd) ?? 0) - (num(a.reserve_in_usd) ?? 0));
   const match = sorted.find((p) => p.name.toUpperCase().startsWith(`${sym} /`)) ?? sorted[0];
-  return match ? tokenIdToAddress(match.base_token_id) : null;
+  return { mint: match ? tokenIdToAddress(match.base_token_id) : null, guessed: searchFailed };
 }
 
 /**

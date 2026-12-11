@@ -440,13 +440,16 @@ export function isTokenizedStock(name: string): boolean {
 
 /**
  * A dollar or euro stablecoin that CoinGecko left uncategorised (seen: USDG, USD1, EURC): a stablecoin ticker (USDC,
- * USD1, PYUSD, EURC...) or a whole word like "USD", "Dollar" or "Euro" in the name, at a price near $1 (dollar) or
- * near one euro in dollars. Substrings never count, so Neuro, Eureka or Musdog are still called.
+ * USD1, PYUSD, EURC, EUROe...), the word "USD" or an explicit stablecoin name, at a price near $1 (dollar) or near one
+ * euro in dollars. Substrings never count, so Neuro, Eureka or Musdog are still called.
  */
 export function looksLikeStablecoin(symbol: string, name: string, priceUsd: number | null): boolean {
   if (priceUsd == null || !(priceUsd > 0)) return false;
   const sym = symbol.trim();
-  const usd = /^usd[a-z0-9]{0,2}$/i.test(sym) || /^[a-z]{1,3}usd[a-z0-9]?$/i.test(sym) || /\b(usd|dollar|stablecoin)\b/i.test(name);
-  const eur = /^eur[a-z0-9]{0,2}$/i.test(sym) || /\b(eur|euro)\b/i.test(name);
-  return (usd && priceUsd > 0.97 && priceUsd < 1.03) || (eur && priceUsd > 0.95 && priceUsd < 1.35);
+  // A meme can be called "Dollar Doge" or "Euro Cat": a plain word in the name is not enough, the ticker or an explicit
+  // stablecoin name is. Euro coins trade at the euro's dollar price, which has stayed within $1.03-1.25 since 2023.
+  const stableName = /\b(stablecoin|usd coin|dollar coin|euro coin)\b/i.test(name);
+  const usd = /^usd[a-z0-9]{0,2}$/i.test(sym) || /^[a-z]{1,3}usd[a-z0-9]?$/i.test(sym) || /\busd\b/i.test(name) || (stableName && !/euro/i.test(name));
+  const eur = /^eur[a-z0-9]{0,2}$/i.test(sym) || (stableName && /euro/i.test(name));
+  return (usd && priceUsd > 0.97 && priceUsd < 1.03) || (eur && priceUsd > 1.03 && priceUsd < 1.25);
 }

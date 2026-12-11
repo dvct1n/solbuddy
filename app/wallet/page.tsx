@@ -95,13 +95,13 @@ function WalletDigest() {
           <p className="muted small">Reading balances from Solana and prices from CoinGecko…</p>
         </section>
       )}
-      {d && d.lines.length === 0 && (
+      {d && d.lines.length === 0 && d.unpricedCount === 0 && d.totalUsd === 0 && (
         <section className="card">
           <h3>This wallet is empty</h3>
           <p className="muted">We found no SOL or tokens in it. Send it a little SOL, or <a href="/">check a token</a> before you buy your first one.</p>
         </section>
       )}
-      {d && d.lines.length > 0 && (
+      {d && (d.lines.length > 0 || d.unpricedCount > 0 || d.totalUsd > 0) && (
         <section className="card">
           <div className="stats big">
             <div><span>Wallet value</span><b>{fmt(d.totalUsd)}</b></div>
@@ -127,7 +127,10 @@ function WalletDigest() {
               <span>{fmt(d.piggy.savedUsd)} / {fmt(d.piggy.goal.targetUsd)}</span>
             </div>
           )}
-          <div className="table-wrap"><table className="holdings">
+          {d.lines.length === 0 && (
+            <p className="muted small">Nothing worth $0.50 or more with a market price, so there is no token table this week.</p>
+          )}
+          {d.lines.length > 0 && <div className="table-wrap"><table className="holdings">
             <thead><tr><th>Token</th><th>Amount</th><th>Value</th><th>7d</th><th>Safety</th></tr></thead>
             <tbody>
               {d.lines.map((l) => (
@@ -152,7 +155,7 @@ function WalletDigest() {
                 </tr>
               ))}
             </tbody>
-          </table></div>
+          </table></div>}
           <p className="muted small">7-day change assumes you held the same amounts all week (from hourly CoinGecko pool prices, exactly 7 days back).</p>
           <h3><Icon name="gift" size={20} /> Your weekly Wrapped</h3>
           <p className="muted small">

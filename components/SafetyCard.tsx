@@ -39,6 +39,16 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
   const sorted = [...r.checks].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
   const issues = sorted.filter((c) => c.status !== "ok");
   const passed = sorted.filter((c) => c.status === "ok");
+  // "Looks OK" can still carry a warning or a check we couldn't run: the advice must not say "no red flags" above it.
+  const flagged = issues.some((c) => c.status === "bad" || c.status === "warn");
+  const advice =
+    r.verdict !== "looks-ok"
+      ? ADVICE[r.verdict]
+      : flagged
+        ? "Mostly fine, but read the warning below first. Only buy what you can afford to lose."
+        : issues.length
+          ? "No red flags in what we could check. Prices can still fall, so only buy what you can afford to lose."
+          : ADVICE["looks-ok"];
   return (
     <section className={`card verdict-${r.verdict}`}>
       <div className="token-head">
@@ -55,7 +65,7 @@ export default function SafetyCard({ r }: { r: SafetyReport }) {
         </div>
       </div>
       <p className="headline">{r.headline}</p>
-      <p className={`advice advice-${r.verdict}`}><b>What to do:</b> {ADVICE[r.verdict]}</p>
+      <p className={`advice advice-${r.verdict}`}><b>What to do:</b> {advice}</p>
       {r.launch != null && (
         <p className="launch-line" role="note">
           <b>Launch score {r.launch}/100</b>: how this launch compares with other brand-new tokens (issuer powers, holder spread,

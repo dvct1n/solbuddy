@@ -19,7 +19,7 @@ export function useActionTx() {
     }
     try {
       setStatus({ state: "working", msg: "Building the swap…" });
-      const j = await getJson<{ transaction: string; message?: string }>(actionUrl, {
+      const j = await getJson<{ transaction: string; message?: string; lastValidBlockHeight?: number | null }>(actionUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ account: publicKey.toBase58() }),
@@ -28,8 +28,9 @@ export function useActionTx() {
       setStatus({ state: "working", msg: "Approve it in your wallet…" });
       const sig = await sendTransaction(tx, connection);
       setStatus({ state: "working", msg: "Waiting for Solana to confirm…", sig });
-      // Confirm against the transaction's own blockhash, so an expired transaction fails clearly instead of hanging.
-      const { lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+      // Confirm against the transaction's own blockhash and its last valid height (from Jupiter), so an expired
+      // transaction fails as soon as it expires. Without that height, the current block height + 150 is the upper bound.
+      const lastValidBlockHeight = j.lastValidBlockHeight ?? (await connection.getBlockHeight("confirmed")) + 150;
       const conf = await connection.confirmTransaction({ signature: sig, blockhash: tx.message.recentBlockhash, lastValidBlockHeight }, "confirmed");
       if (conf.value.err) throw new Error("The transaction failed on Solana (often slippage: the price moved). Nothing was bought; only the network fee was used.");
       setStatus({ state: "done", msg: j.message, sig });

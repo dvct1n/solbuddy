@@ -11,21 +11,32 @@ export async function getJson<T>(url: string, init?: RequestInit, timeoutMs = 30
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
   const outer = init?.signal;
   if (outer) outer.aborted ? ctl.abort() : outer.addEventListener("abort", () => ctl.abort(), { once: true });
+  const slow = "This is taking too long. Your connection or our data source may be slow. Please try again.";
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: ctl.signal });
   } catch {
     clearTimeout(timer);
-    if (timedOut) throw new Error("This is taking too long. Your connection or our data source may be slow. Please try again.");
+    if (timedOut) throw new Error(slow);
     if (outer?.aborted) throw new DOMException("Replaced by a newer request", "AbortError");
     throw new Error("Can't reach SolBuddy. Check your internet connection and try again.");
   }
-  clearTimeout(timer);
+  // The timer keeps running while the body downloads: a body that stalls must still end in a message, not a spinner.
   let j: any = null;
   try {
-    j = await res.json();
+    // Race the body against the abort signal too: not every network stack stops a half-read body when aborted.
+    const aborted = new Promise<never>((_, reject) => {
+      if (ctl.signal.aborted) reject(new Error("aborted"));
+      ctl.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+    aborted.catch(() => {}); // an abort after the body arrived must not surface as an unhandled rejection
+    j = await Promise.race([res.json(), aborted]);
   } catch {
+    if (timedOut) throw new Error(slow);
+    if (outer?.aborted) throw new DOMException("Replaced by a newer request", "AbortError");
     throw new Error(res.status === 429 ? "Lots of people are using SolBuddy right now. Please try again in a minute." : "SolBuddy hit a temporary problem. Please try again.");
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) throw new Error(j?.error || j?.message || "Something went wrong. Please try again.");
   return j as T;

@@ -22,7 +22,10 @@ export async function GET(req: NextRequest) {
   try {
     // The CDN keeps a digest for 2 minutes (then serves it while refreshing), so a crowd opening the same wallet costs
     // one Solana RPC read. Errors are never cached.
-    return NextResponse.json(await buildDigest(wallet, piggy), { headers: { "cache-control": "public, s-maxage=120, stale-while-revalidate=600" } });
+    const d = await buildDigest(wallet, piggy);
+    // A digest missing data because CoinGecko failed is shown to this person only, never cached for others.
+    const cache = d.partial ? "no-store" : "public, s-maxage=120, stale-while-revalidate=600";
+    return NextResponse.json(d, { headers: { "cache-control": cache } });
   } catch (e) {
     console.error("digest failed", e instanceof Error ? e.message : e);
     const msg = e instanceof CoinGeckoError ? e.message : "We couldn't read this wallet from Solana right now. Please try again in a moment.";

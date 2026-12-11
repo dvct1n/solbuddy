@@ -38,8 +38,11 @@ export async function getQuote(params: {
   return res.json();
 }
 
-/** Returns a base64-encoded, unsigned VersionedTransaction for `userPublicKey` to sign. */
-export async function buildSwapTransaction(quote: JupQuote, userPublicKey: string): Promise<string> {
+/**
+ * Returns a base64-encoded, unsigned VersionedTransaction for `userPublicKey` to sign, and the last block height at
+ * which its blockhash is valid (so the app can tell "expired" the moment it happens).
+ */
+export async function buildSwapTransaction(quote: JupQuote, userPublicKey: string): Promise<{ transaction: string; lastValidBlockHeight: number | null }> {
   const res = await fetch(`${BASE}/swap`, {
     method: "POST",
     headers: headers(),
@@ -53,6 +56,6 @@ export async function buildSwapTransaction(quote: JupQuote, userPublicKey: strin
     }),
   });
   if (!res.ok) throw await jupError("swap", res);
-  const j = (await res.json()) as { swapTransaction: string };
-  return j.swapTransaction;
+  const j = (await res.json()) as { swapTransaction: string; lastValidBlockHeight?: number };
+  return { transaction: j.swapTransaction, lastValidBlockHeight: Number.isFinite(j.lastValidBlockHeight) ? Number(j.lastValidBlockHeight) : null };
 }

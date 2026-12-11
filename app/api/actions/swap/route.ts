@@ -83,10 +83,11 @@ export async function POST(req: NextRequest) {
       );
     }
     const quote = await getQuote({ inputMint: SOL_MINT, outputMint: mint, amount: BigInt(Math.round(amount * 1e9)) });
-    const transaction = await buildSwapTransaction(quote, account);
+    const { transaction, lastValidBlockHeight } = await buildSwapTransaction(quote, account);
     return actionJson({
       type: "transaction",
       transaction,
+      lastValidBlockHeight, // extra field: SolBuddy's own page uses it to spot an expired transaction; Blink clients ignore it
       message: `Swapping ${amount} SOL for ${r.symbol} via Jupiter (safety score ${r.score}/100).`,
     });
   } catch (e: any) {

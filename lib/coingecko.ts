@@ -1,6 +1,7 @@
 // Thin, typed client for the CoinGecko API (onchain / GeckoTerminal endpoints + simple price).
 // The API key only ever lives on the server: this module must never be imported by client components.
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 const PLAN = (process.env.COINGECKO_PLAN || "pro").toLowerCase();
 const BASE =
@@ -20,27 +21,39 @@ const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * The hourly calls run marks itself as a background job. There, every request is made once with no time limit, as
+ * before: the run has its own retries and 300 seconds, and extra attempts would only multiply the load on a rate-limited
+ * API and slow the run down.
+ */
+const background = new AsyncLocalStorage<true>();
+export function asBackgroundJob<T>(fn: () => Promise<T>): Promise<T> {
+  return background.run(true, fn);
+}
+/** Below the browser's own 30s limit, so a slow answer still reaches the page as a clear message. */
+const PAGE_TIMEOUT_MS = 25_000;
+
+/**
  * GET one CoinGecko path. Responses are cached by Next (per URL, `revalidateSeconds`), so many people checking the same
- * token cost one API call. A rate limit (429) or a CoinGecko hiccup (5xx, timeout) is retried twice with backoff
- * before the error reaches the page.
+ * token cost one API call. For people using the app, a rate limit (429) or a CoinGecko error (5xx) is retried twice
+ * with backoff; a slow answer is waited for (up to 25s), not retried.
  */
 async function cg<T>(path: string, revalidateSeconds = 60): Promise<T> {
   const key = process.env.COINGECKO_API_KEY;
   if (!key) throw new CoinGeckoError("COINGECKO_API_KEY is not set", 500);
+  const bg = background.getStore() === true;
   let status = 0;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < (bg ? 1 : 3); attempt++) {
     if (attempt) await sleep(attempt * (status === 429 ? 1200 : 600) + Math.random() * 300);
     let res: Response;
     try {
       res = await fetch(`${BASE}${path}`, {
         headers: { [KEY_HEADER]: key, accept: "application/json" },
         next: { revalidate: revalidateSeconds },
-        signal: AbortSignal.timeout(10_000),
+        ...(bg ? {} : { signal: AbortSignal.timeout(PAGE_TIMEOUT_MS) }),
       });
     } catch {
-      status = 504; // network error or timeout: retried once, so a slow CoinGecko can't stall a run for long
-      if (attempt >= 1) break;
-      continue;
+      status = 504; // no answer in time or no connection: retrying would only make the person wait twice as long
+      break;
     }
     if (res.ok) return (await res.json()) as T;
     status = res.status;

@@ -7,6 +7,7 @@ import { batchId } from "./calls-core";
 import { commitRounds, gradeRounds, refreshGame } from "./game";
 import { hget, hset, releaseLock, tryLock } from "./store";
 import { hasReceiptSigner } from "./receipt";
+import { asBackgroundJob } from "./coingecko";
 
 const META = "solbuddy:tick:meta"; // "last" -> unix seconds the last run started
 /** A run takes well under this; overlapping runs skip instead of doing the work twice. */
@@ -34,7 +35,7 @@ export type TickResult = Record<string, unknown> | null;
 export async function runTick(): Promise<TickResult> {
   if (!(await tryLock(LOCK, RUN_LOCK_SECONDS))) return null;
   try {
-    return await runOnce();
+    return await asBackgroundJob(runOnce); // CoinGecko requests made once each, as the run has its own retries
   } finally {
     await releaseLock(LOCK).catch(() => {});
   }

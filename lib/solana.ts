@@ -40,3 +40,15 @@ export async function getWalletHoldings(owner: string): Promise<Holding[]> {
   if (sol > 0) byMint.set(SOL_MINT, (byMint.get(SOL_MINT) ?? 0) + sol);
   return [...byMint.entries()].map(([mint, amount]) => ({ mint, amount }));
 }
+
+/** SOL and one SPL token's balance (UI units) of a wallet, for "enough funds?" checks before building a transaction. */
+export async function getSolAndTokenBalance(owner: string, mint: string): Promise<{ sol: number; token: number }> {
+  const conn = rpc();
+  const pk = new PublicKey(owner);
+  const [lamports, accs] = await Promise.all([
+    conn.getBalance(pk),
+    conn.getParsedTokenAccountsByOwner(pk, { mint: new PublicKey(mint) }),
+  ]);
+  const token = accs.value.reduce((sum, a) => sum + Number((a.account.data as any).parsed?.info?.tokenAmount?.uiAmountString ?? 0), 0);
+  return { sol: lamports / LAMPORTS_PER_SOL, token };
+}
