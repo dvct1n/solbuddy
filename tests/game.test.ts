@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { botPick, canonicalRound, entryStart, isRanked, nextHour, pickMessage, rankPlayers, roundCalls, scorePicks, tickerKey, validStart, windowOutcome, ROUND_SIZE } from "../lib/game-core.ts";
-import { buildCall, canonicalBatch, type Ohlcv } from "../lib/calls-core.ts";
+import { buildCall, canonicalBatch, dailyReport, type Batch, type Ohlcv } from "../lib/calls-core.ts";
 import { launchScore } from "../lib/scoring.ts";
 import type { Call, Outcome } from "../lib/calls-core.ts";
 
@@ -148,4 +148,30 @@ test("rounds from 07:00 UTC 11 Dec: one token per visible ticker, unknown symbol
   // 05:00-06:59 rounds keep the first rule, so their token sets don't change
   const earlier = Date.parse("2026-12-11T06:30:00Z") / 1000;
   assert.equal(roundCalls({ id: "2026-12-11T06", at: earlier, calls: [c("U1", "?"), c("U2", "?"), c("U3", "?")] }).length, 0);
+});
+
+test("daily report: one UTC day, committed batches only, called-it vs missed, pending counted", () => {
+  const call = (mint: string, verdict: Call["verdict"], at: number): Call => ({ mint, symbol: mint, pool: "p" + mint, dex: "d", poolCreatedAt: null, at, priceUsd: 1, liquidityUsd: 1, score: 10, verdict, reasons: [] });
+  const t = Date.parse("2026-12-11T05:00:00Z") / 1000;
+  const rc = { signature: "s", signer: "w" };
+  const batches: Batch[] = [
+    { id: "2026-12-11T05", at: t, hash: "h", receipt: rc, calls: [call("A", "high-risk", t), call("B", "high-risk", t), call("C", "looks-ok", t), call("D", "be-careful", t)] },
+    { id: "2026-12-11T06", at: t + 3600, hash: "h", receipt: null, calls: [call("E", "high-risk", t + 3600)] },
+    { id: "2026-12-12T00", at: t + 19 * 3600, hash: "h", receipt: rc, calls: [call("F", "high-risk", t + 19 * 3600)] },
+  ];
+  const o = (mint: string, chg: number, result: Outcome["result"]): Outcome => ({ mint, batch: "2026-12-11T05", checkedAt: 0, priceAfterUsd: 1 + chg / 100, changePct: chg, worstPct: chg, result });
+  const outs = new Map<string, Outcome>([
+    ["2026-12-11T05:A", o("A", -95, "crashed")],
+    ["2026-12-11T05:B", o("B", 20, "survived")],
+    ["2026-12-11T05:C", o("C", -80, "crashed")],
+    ["2026-12-11T06:E", o("E", -99, "crashed")],
+  ]);
+  const r = dailyReport(batches, outs, "2026-12-11");
+  assert.equal(r.calls, 4); // uncommitted T06 and next day's T00 left out
+  assert.equal(r.graded, 3);
+  assert.equal(r.pending, 1);
+  assert.deepEqual([r.byVerdict["high-risk"].graded, r.byVerdict["high-risk"].crashed], [2, 1]);
+  assert.deepEqual(r.calledIt.map((c) => c.mint), ["A"]);
+  assert.deepEqual(r.missed.map((c) => c.mint), ["C"]);
+  assert.equal(r.finalAt, t + 24 * 3600);
 });

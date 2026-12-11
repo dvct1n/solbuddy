@@ -5,7 +5,7 @@ import { MAJORS } from "./constants";
 import { hget, hgetall, hset, hsetnx, tryLock } from "./store";
 import { receiptAddress, receiptCluster, writeMemo } from "./receipt";
 import {
-  CANONICAL_VERSION, OUTCOME_HOURS, batchId, bucketOf, buildCall, calibrate, canonicalBatch, canonicalModel, crashProbability,
+  CANONICAL_VERSION, OUTCOME_HOURS, dailyReport, type DailyReport, batchId, bucketOf, buildCall, calibrate, canonicalBatch, canonicalModel, crashProbability,
   dueForGrading, gradeCall, isCommitted, memoText, needsReceipt, samplesFrom, scoreboard, type Calibration,
   type Batch, type Call, type Outcome, type Scoreboard,
 } from "./calls-core";
@@ -407,4 +407,17 @@ export async function rugOdds(score: number): Promise<RugOdds | null> {
   const t = rec.board.byBucket[bucket];
   if (!t || t.graded < 20 || t.crashRate == null) return null;
   return { bucket, crashed: t.crashed, graded: t.graded, crashRate: t.crashRate };
+}
+
+/** The daily report for one UTC day ("YYYY-MM-DD"). */
+export async function getDailyReport(day: string): Promise<DailyReport> {
+  const [batches, outcomes] = await Promise.all([loadBatches(), loadOutcomes()]);
+  return dailyReport(batches, outcomes, day);
+}
+
+/** The newest UTC day that has at least one graded call, or null before the first grades. */
+export async function latestReportDay(): Promise<string | null> {
+  const rec = await getPublicRecord();
+  const g = rec?.recent?.[0];
+  return g ? g.batch.slice(0, 10) : null;
 }

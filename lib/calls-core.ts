@@ -365,3 +365,48 @@ export function crashProbability(cal: Calibration, score: number): { p: number; 
 export function canonicalModel(cal: Calibration): string {
   return ["solbuddy-model-v1", `graded=${cal.graded}`, ...cal.bins.map((b) => `${b.min}-${b.max}|${b.n}|${b.crashed}|${b.p.toFixed(4)}`)].join("\n");
 }
+
+/** One UTC day of calls (batches T00..T23 of that day), graded 24h later. */
+export type DailyReport = {
+  day: string; // "2026-12-11"
+  calls: number;
+  graded: number;
+  /** Calls whose 24h outcome is not known yet (still running, or grading not done). */
+  pending: number;
+  /** When the last call of the day is due to be graded (unix seconds). */
+  finalAt: number;
+  byVerdict: Record<Verdict, Tally>;
+  overall: Tally;
+  /** High-risk calls that crashed, worst first. */
+  calledIt: (Call & { batch: string; outcome: Outcome })[];
+  /** Calls not marked high-risk that crashed anyway: shown so the report is honest about misses. */
+  missed: (Call & { batch: string; outcome: Outcome })[];
+};
+
+export const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+
+/** Build the report for one UTC day. Only batches committed on Solana count, same as the scoreboard. */
+export function dailyReport(allBatches: Batch[], outcomes: Map<string, Outcome>, day: string): DailyReport {
+  const batches = allBatches.filter((b) => isCommitted(b) && b.id.startsWith(`${day}T`));
+  const all = batches.flatMap((b) => b.calls.map((c) => ({ c: { ...c, batch: b.id }, o: outcomes.get(`${b.id}:${c.mint}`) ?? null })));
+  const done = all.filter((x) => x.o && x.o.result !== "no-data") as { c: Call & { batch: string }; o: Outcome }[];
+  const by = (pred: (c: Call) => boolean) => tally(done.filter((x) => pred(x.c)).map((x) => x.o));
+  const crashed = done.filter((x) => x.o.result === "crashed").map((x) => ({ ...x.c, outcome: x.o }));
+  const worst = (a: { outcome: Outcome }, b: { outcome: Outcome }) => (a.outcome.changePct ?? 0) - (b.outcome.changePct ?? 0);
+  const lastAt = all.length ? Math.max(...all.map((x) => x.c.at)) : Date.parse(`${day}T23:59:59Z`) / 1000;
+  return {
+    day,
+    calls: all.length,
+    graded: done.length,
+    pending: all.filter((x) => !x.o).length,
+    finalAt: lastAt + OUTCOME_HOURS * 3600,
+    byVerdict: {
+      "high-risk": by((c) => c.verdict === "high-risk"),
+      "be-careful": by((c) => c.verdict === "be-careful"),
+      "looks-ok": by((c) => c.verdict === "looks-ok"),
+    },
+    overall: tally(done.map((x) => x.o)),
+    calledIt: crashed.filter((c) => c.verdict === "high-risk").sort(worst),
+    missed: crashed.filter((c) => c.verdict !== "high-risk").sort(worst),
+  };
+}

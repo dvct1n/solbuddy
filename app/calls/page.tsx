@@ -50,6 +50,7 @@ export default async function CallsPage() {
           before anyone knows how they end. {OUTCOME_HOURS} hours later we check the price. Only committed batches count, and
           you can check every one against Solana yourself.
         </p>
+        <p><Link href="/report" className="button secondary">Daily rug report</Link></p>
         {ago != null && (
           <p className={`live-pill run-status${ago > 90 ? " stale" : ""}`} role="status">
             <span className="dot" aria-hidden="true" />
