@@ -3,6 +3,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import Icon, { type IconName } from "./Icon";
+import ThemeToggle from "./ThemeToggle";
 
 const WalletMultiButton = dynamic(
   async () => (await import("@solana/wallet-adapter-react-ui")).WalletMultiButton,
@@ -34,7 +35,10 @@ export default function Nav() {
             </Link>
           ))}
         </nav>
-        <WalletMultiButton />
+        <div className="nav-actions">
+          <ThemeToggle />
+          <WalletMultiButton />
+        </div>
       </header>
       <nav className="tabbar" aria-label="Main">
         {LINKS.filter((l) => !l.desktopOnly).map((l) => (

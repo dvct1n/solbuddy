@@ -14,26 +14,26 @@ export default function ReplayChart({ r }: { r: Pick<ReplayReport, "points" | "f
   const x = (t: number) => P + ((t - t0) / Math.max(1, t1 - t0)) * (W - 2 * P);
   const y = (p: number) => H - P - ((ly(p) - ly(minP)) / Math.max(1e-9, ly(maxP) - ly(minP))) * (H - 2 * P);
   const red = r.redBeforeCrash ?? r.firstRed;
-  const color = { "looks-ok": "#34d399", "be-careful": "#fbbf24", "high-risk": "#f87171" } as const;
+  const color = { "looks-ok": "var(--ok)", "be-careful": "var(--warn)", "high-risk": "var(--bad)" } as const;
   return (
     <svg viewBox={`0 0 ${W} ${H + 24}`} className="replay-chart" role="img" aria-label="Price history coloured by SolBuddy verdict">
       {pts.slice(1).map((p, i) => (
-        <line key={i} x1={x(pts[i].t)} y1={y(pts[i].price)} x2={x(p.t)} y2={y(p.price)} stroke={color[p.verdict]} strokeWidth={2} />
+        <line key={i} x1={x(pts[i].t)} y1={y(pts[i].price)} x2={x(p.t)} y2={y(p.price)} style={{ stroke: color[p.verdict] }} strokeWidth={2} />
       ))}
       {red && (
         <g>
-          <line x1={x(red.t)} x2={x(red.t)} y1={P / 2} y2={H - P} stroke="#f87171" strokeDasharray="4 4" />
-          <text x={x(red.t) + 4} y={P / 2 + 10} fill="#f87171" fontSize="12">{r.redBeforeCrash ? "Red until the crash" : "SolBuddy turns red"}</text>
+          <line x1={x(red.t)} x2={x(red.t)} y1={P / 2} y2={H - P} style={{ stroke: "var(--bad)" }} strokeDasharray="4 4" />
+          <text x={x(red.t) + 4} y={P / 2 + 10} style={{ fill: "var(--bad)" }} fontSize="12">{r.redBeforeCrash ? "Red until the crash" : "SolBuddy turns red"}</text>
         </g>
       )}
       {r.crash && (
         <g>
-          <line x1={x(r.crash.t)} x2={x(r.crash.t)} y1={P / 2} y2={H - P} stroke="#e8ecf7" strokeDasharray="2 4" />
-          <text x={x(r.crash.t) + 4} y={P / 2 + 26} fill="#e8ecf7" fontSize="12">−{r.crash.dropPct.toFixed(0)}% crash</text>
+          <line x1={x(r.crash.t)} x2={x(r.crash.t)} y1={P / 2} y2={H - P} style={{ stroke: "var(--text)" }} strokeDasharray="2 4" />
+          <text x={x(r.crash.t) + 4} y={P / 2 + 26} style={{ fill: "var(--text)" }} fontSize="12">−{r.crash.dropPct.toFixed(0)}% crash</text>
         </g>
       )}
-      <text x={P} y={H + 16} fill="#8e9ab8" fontSize="11">{fmtTime(t0)}</text>
-      <text x={W - P} y={H + 16} fill="#8e9ab8" fontSize="11" textAnchor="end">{fmtTime(t1)}</text>
+      <text x={P} y={H + 16} style={{ fill: "var(--text-3)" }} fontSize="11">{fmtTime(t0)}</text>
+      <text x={W - P} y={H + 16} style={{ fill: "var(--text-3)" }} fontSize="11" textAnchor="end">{fmtTime(t1)}</text>
     </svg>
   );
 }

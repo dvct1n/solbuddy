@@ -44,7 +44,8 @@ export default function Snowfall() {
       const dt = Math.min(0.05, (t - last) / 1000);
       last = t;
       ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = "#ffffff"; // canvas resizes reset the context state
+      // canvas resizes reset the context state; light mode needs a darker flake to be seen on a pale page
+      ctx.fillStyle = document.documentElement.dataset.theme === "light" ? "#7f9cc6" : "#ffffff";
       for (const f of flakes) {
         f.phase += dt * 0.9;
         f.y += f.vy * dt;
