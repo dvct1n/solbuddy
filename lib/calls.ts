@@ -17,6 +17,7 @@ const SKIP = "solbuddy:calls:skip"; // mint -> reason: tokens never to call (sta
 const EXCLUDED_CATEGORIES = /stablecoin|liquid staking|bridged|wrapped|tokeni[sz]ed|xstock|real world asset|\brwa\b/;
 /** Tokenized stocks (xStocks, Ondo...) keep mint/freeze authority by design and don't rug: not what the record measures. */
 const TOKENIZED_NAME = /xstock|tokeni[sz]ed/i;
+const STABLE_NAME = /usd|dollar|eur|stable/i;
 const ATTEMPTS = "solbuddy:calls:attempts"; // "batch:mint" -> failed grading attempts
 /** After this many failed candle fetches a call is recorded as "no-data" and left out of every rate. */
 const MAX_GRADE_ATTEMPTS = 6;
@@ -146,6 +147,12 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   const toCall = async ({ pool, token, mint, source }: Candidate): Promise<Call | null> => {
     if (TOKENIZED_NAME.test(`${token?.name ?? ""} ${pool?.name ?? ""}`)) {
       await hset(SKIP, mint, "tokenized");
+      return null;
+    }
+    // Stablecoins whose CoinGecko categories are empty (seen: USDG, USD1): a dollar-named token trading at ~$1.
+    const price = num(pool.base_token_price_usd);
+    if (price != null && price > 0.97 && price < 1.03 && STABLE_NAME.test(`${token?.symbol ?? ""} ${token?.name ?? ""}`)) {
+      await hset(SKIP, mint, "stable");
       return null;
     }
     // The score needs the security data (authorities, honeypot, holders). If CoinGecko can't give it, try once
