@@ -351,8 +351,9 @@ export type LaunchInput = Pick<
   | "freezeAuthority" | "isHoneypot" | "developerHoldingPct" | "gtScore" | "launchpadCompleted"
 >;
 
-const lerp = (v: number | null, lo: number, hi: number, pts: number, unknown = pts / 2) =>
-  v == null || !Number.isFinite(v) ? unknown : Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * pts;
+/** Unknown data earns nothing, so a launch can never rank above a known weak one just because data is missing. */
+const lerp = (v: number | null, lo: number, hi: number, pts: number) =>
+  v == null || !Number.isFinite(v) ? 0 : Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * pts;
 const logLerp = (v: number | null, lo: number, hi: number, pts: number) =>
   v == null || !(v > 0) ? 0 : lerp(Math.log10(v), Math.log10(lo), Math.log10(hi), pts);
 
@@ -366,11 +367,12 @@ export function launchScore(i: LaunchInput): number {
   if (i.isHoneypot === true) return 0;
   const mint = isYes(i.mintAuthority), freeze = isYes(i.freezeAuthority);
   let pts =
-    (mint === false ? 12 : mint == null ? 5 : 0) +
-    (freeze === false ? 12 : freeze == null ? 5 : 0) +
+    (mint === false ? 12 : 0) +
+    (freeze === false ? 12 : 0) +
     lerp(i.top10HolderPct == null ? null : 80 - i.top10HolderPct, 0, 60, 20) + // top 10 own 80% -> 0, 20% -> 20
     lerp(i.developerHoldingPct == null ? null : 20 - i.developerHoldingPct, 0, 18, 10) + // creator 20% -> 0, 2% -> 10
-    (i.launchpadCompleted === false ? 0 : 8) +
+    // No launchpad details = a direct DEX launch; completed = it left the bonding curve. Unknown (null) earns nothing.
+    (i.launchpadCompleted === undefined || i.launchpadCompleted === true ? 8 : 0) +
     logLerp(i.liquidityUsd, 5_000, 250_000, 14) +
     logLerp(i.holderCount, 50, 5_000, 12) +
     logLerp(i.volume24hUsd, 1_000, 500_000, 12);

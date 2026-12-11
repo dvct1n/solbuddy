@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { botPick, canonicalRound, entryStart, isRanked, nextHour, pickMessage, rankPlayers, roundCalls, scorePicks, tickerKey, validStart, windowOutcome, ROUND_SIZE } from "../lib/game-core.ts";
-import { buildCall, canonicalBatch, dailyReport, type Batch, type Ohlcv } from "../lib/calls-core.ts";
+import { buildCall, canonicalBatch, dailyReport, isDay, isTokenizedStock, looksLikeStablecoin, type Batch, type Ohlcv } from "../lib/calls-core.ts";
+import { headline } from "../app/report/[day]/headline.ts";
 import { launchScore } from "../lib/scoring.ts";
 import type { Call, Outcome } from "../lib/calls-core.ts";
 
@@ -173,5 +174,51 @@ test("daily report: one UTC day, committed batches only, called-it vs missed, pe
   assert.deepEqual([r.byVerdict["high-risk"].graded, r.byVerdict["high-risk"].crashed], [2, 1]);
   assert.deepEqual(r.calledIt.map((c) => c.mint), ["A"]);
   assert.deepEqual(r.missed.map((c) => c.mint), ["C"]);
-  assert.equal(r.finalAt, t + 24 * 3600);
+  assert.equal(r.finalAt, t + 25 * 3600); // same +1h as dueForGrading
+});
+
+test("daily report: counts add up, flagged = all high-risk calls made, no false 'all graded', honest wording", () => {
+  const t = Date.parse("2026-12-10T05:05:00Z") / 1000;
+  const call = (mint: string, verdict: Call["verdict"]): Call => ({ mint, symbol: mint, pool: "p" + mint, dex: "d", poolCreatedAt: null, at: t, priceUsd: 1, liquidityUsd: 1, score: 10, verdict, reasons: [] });
+  const calls = ["A", "B", "C", "D", "E"].map((m) => call(m, "high-risk")).concat([call("F", "looks-ok")]);
+  const batches: Batch[] = [{ id: "2026-12-10T05", at: t, hash: "h", receipt: { signature: "s", signer: "w" }, calls }];
+  const o = (mint: string, result: Outcome["result"], chg: number | null = -90): Outcome => ({ mint, batch: "2026-12-10T05", checkedAt: 0, priceAfterUsd: null, changePct: chg, worstPct: chg, result });
+  const outs = new Map<string, Outcome>([
+    ["2026-12-10T05:A", o("A", "crashed")],
+    ["2026-12-10T05:B", o("B", "no-trades", null)],
+    ["2026-12-10T05:C", o("C", "no-data", null)],
+  ]);
+  const r = dailyReport(batches, outs, "2026-12-10");
+  assert.equal(r.graded + r.noTrades + r.noData + r.pending, r.calls);
+  assert.deepEqual([r.graded, r.noTrades, r.noData, r.pending], [1, 1, 1, 3]);
+  assert.equal(r.made["high-risk"], 5);
+  const h = headline(r);
+  assert.equal(h.title, "SolBuddy flagged 5 tokens high-risk on 2026-12-10: 1 of 1 graded crashed within 24h");
+  assert.ok(!h.line.includes("n/a"), h.line);
+  assert.match(h.line, /6 calls: 1 graded, 1 with no trades, 1 with no data, 3 pending/);
+  const none = headline(dailyReport(batches, new Map(), "2026-12-10"));
+  assert.equal(none.title, "SolBuddy flagged 5 tokens high-risk on 2026-12-10: none graded yet");
+  assert.ok(!none.line.includes("n/a"), none.line);
+});
+
+test("isDay rejects dates that don't exist", () => {
+  for (const d of ["2026-02-30", "2026-02-29", "2026-04-31", "0000-01-01", "2026-13-01", "abc"]) assert.equal(isDay(d), false, d);
+  for (const d of ["2024-02-29", "2026-12-11", "2026-01-31"]) assert.equal(isDay(d), true, d);
+});
+
+test("skip rules: real stablecoins and tokenized stocks only, never ordinary names", () => {
+  for (const [sym, name] of [["USDC", "USD Coin"], ["USD1", "World Liberty Financial USD"], ["USDG", "Global Dollar"], ["PYUSD", "PayPal USD"], ["EURC", "EURC"], ["USDe", "Ethena USDe"]])
+    assert.equal(looksLikeStablecoin(sym, name, 1.0), true, sym);
+  for (const [sym, name] of [["NEURO", "Neuro Agent"], ["EUREKA", "Eureka"], ["MUSDOG", "Musdog"], ["AMATEUR", "Amateur Hour"], ["STABLEX", "Stablex Cat"]])
+    assert.equal(looksLikeStablecoin(sym, name, 1.0), false, sym);
+  assert.equal(looksLikeStablecoin("USDC", "USD Coin", 5), false); // the price is part of the rule
+  assert.equal(isTokenizedStock("Apple xStock AAPLx / USDC"), true);
+  assert.equal(isTokenizedStock("Tesla (Ondo Tokenized Stock)"), true);
+  assert.equal(isTokenizedStock("Tokenized Cat Coin"), false);
+});
+
+test("launch score: missing data never beats a known weak launch", () => {
+  const unknown = launchScore({ liquidityUsd: null, volume24hUsd: null, priceChange24hPct: null, top10HolderPct: null, holderCount: null, mintAuthority: null, freezeAuthority: null, isHoneypot: null, developerHoldingPct: null, gtScore: null, launchpadCompleted: null });
+  const weak = launchScore({ liquidityUsd: 4_000, volume24hUsd: null, priceChange24hPct: null, top10HolderPct: 80, holderCount: 40, mintAuthority: "no", freezeAuthority: "no", isHoneypot: false, developerHoldingPct: 20, gtScore: null, launchpadCompleted: undefined });
+  assert.ok(unknown < weak, `${unknown} < ${weak}`);
 });

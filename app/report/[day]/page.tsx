@@ -5,7 +5,7 @@ import ShareRow from "@/components/ShareRow";
 import { getDailyReport } from "@/lib/calls";
 import { CRASH_RATIO, OUTCOME_HOURS, isDay, type DailyReport, type Tally } from "@/lib/calls-core";
 import { APP_URL } from "@/lib/constants";
-import { headline } from "./headline";
+import { headline, statusLine } from "./headline";
 
 export const revalidate = 300;
 
@@ -30,12 +30,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-function Rate({ t, label, cls }: { t: Tally; label: string; cls: string }) {
+function Rate({ t, made, label, cls }: { t: Tally; made: number; label: string; cls: string }) {
   return (
     <div className={`verdict-${cls}`}>
       <span>{label}</span>
       <b>{t.graded ? pct(t.crashRate) : "n/a"}</b>
-      <span className="small">{t.graded ? `${t.crashed} of ${t.graded} crashed` : "none graded"}</span>
+      <span className="small">{t.graded ? `${t.crashed} of ${t.graded} graded crashed` : "none graded"} · {made} called</span>
     </div>
   );
 }
@@ -65,7 +65,8 @@ export default async function ReportPage({ params }: Props) {
   const r = await getDailyReport(day);
   const { title, line } = headline(r);
   const url = `${APP_URL}/report/${day}`;
-  const today = new Date().toISOString().slice(0, 10);
+  const now = Math.floor(Date.now() / 1000);
+  const today = new Date(now * 1000).toISOString().slice(0, 10);
   const prev = shift(day, -1);
   const next = shift(day, 1);
   return (
@@ -75,7 +76,7 @@ export default async function ReportPage({ params }: Props) {
         <h1>{r.calls ? title : `No calls on ${day}`}</h1>
         <p>{r.calls ? line : "SolBuddy made no committed calls that day."}</p>
         <p className="row" style={{ marginTop: 16 }}>
-          <Link className="button secondary" href={`/report/${prev}`}>← {prev}</Link>
+          {isDay(prev) && <Link className="button secondary" href={`/report/${prev}`}>← {prev}</Link>}
           {next <= today && <Link className="button secondary" href={`/report/${next}`}>{next} →</Link>}
         </p>
       </section>
@@ -85,13 +86,17 @@ export default async function ReportPage({ params }: Props) {
           <h2>Crash rate by call</h2>
           <p className="muted small">
             A call is graded {OUTCOME_HOURS}h after it was made. Crashed = price {OUTCOME_HOURS}h later at or below {CRASH_RATIO * 100}% of the call price.
-            {r.pending > 0 ? ` ${r.pending} ${r.pending === 1 ? "call is" : "calls are"} still waiting; the day is final at ${fmt(r.finalAt)}.` : " Every call of this day is graded."}
+            {" "}{statusLine(r)}.
+            {r.pending > 0 && (now < r.finalAt
+              ? ` The last batch of the day is due for grading at ${fmt(r.finalAt)}.`
+              : " The pending ones are waiting for CoinGecko candles and are retried every hour.")}
+            {r.noTrades + r.noData > 0 && " Calls with no trades or no data have no result and are left out of every rate."}
           </p>
           <div className="stats big">
-            <Rate t={r.byVerdict["high-risk"]} label="High risk" cls="high-risk" />
-            <Rate t={r.byVerdict["be-careful"]} label="Be careful" cls="be-careful" />
-            <Rate t={r.byVerdict["looks-ok"]} label="Looks OK" cls="looks-ok" />
-            <div><span>Calls that day</span><b>{r.calls}</b><span className="small">{r.graded} graded{r.overall.noTrades ? `, ${r.overall.noTrades} with no trades` : ""}</span></div>
+            <Rate t={r.byVerdict["high-risk"]} made={r.made["high-risk"]} label="High risk" cls="high-risk" />
+            <Rate t={r.byVerdict["be-careful"]} made={r.made["be-careful"]} label="Be careful" cls="be-careful" />
+            <Rate t={r.byVerdict["looks-ok"]} made={r.made["looks-ok"]} label="Looks OK" cls="looks-ok" />
+            <div><span>Calls that day</span><b>{r.calls}</b><span className="small">{statusLine(r).replace(/^[^:]*: /, "")}</span></div>
           </div>
           <ShareRow url={url} text={`${title}. ${line}`} />
         </section>

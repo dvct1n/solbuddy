@@ -369,12 +369,20 @@ export function canonicalModel(cal: Calibration): string {
 /** One UTC day of calls (batches T00..T23 of that day), graded 24h later. */
 export type DailyReport = {
   day: string; // "2026-12-11"
+  /** Every committed call of the day: graded + noTrades + noData + pending. */
   calls: number;
+  /** Calls with a crash/survive result: the denominator of every rate. */
   graded: number;
-  /** Calls whose 24h outcome is not known yet (still running, or grading not done). */
+  /** Nobody traded in the 24 hours: no result, left out of the rates. */
+  noTrades: number;
+  /** CoinGecko never returned candles: no result, left out of the rates. */
+  noData: number;
+  /** Calls whose 24h outcome is not known yet. */
   pending: number;
-  /** When the last call of the day is due to be graded (unix seconds). */
+  /** When the last batch of the day is due for grading (unix seconds); grading runs hourly after this. */
   finalAt: number;
+  /** How many calls of each verdict were made that day, graded or not. */
+  made: Record<Verdict, number>;
   byVerdict: Record<Verdict, Tally>;
   overall: Tally;
   /** High-risk calls that crashed, worst first. */
@@ -383,30 +391,60 @@ export type DailyReport = {
   missed: (Call & { batch: string; outcome: Outcome })[];
 };
 
-export const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+/** A real calendar day "YYYY-MM-DD" (no Feb 30), from 2020 on. */
+export function isDay(d: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < "2020-01-01") return false;
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d;
+}
 
 /** Build the report for one UTC day. Only batches committed on Solana count, same as the scoreboard. */
 export function dailyReport(allBatches: Batch[], outcomes: Map<string, Outcome>, day: string): DailyReport {
   const batches = allBatches.filter((b) => isCommitted(b) && b.id.startsWith(`${day}T`));
   const all = batches.flatMap((b) => b.calls.map((c) => ({ c: { ...c, batch: b.id }, o: outcomes.get(`${b.id}:${c.mint}`) ?? null })));
-  const done = all.filter((x) => x.o && x.o.result !== "no-data") as { c: Call & { batch: string }; o: Outcome }[];
-  const by = (pred: (c: Call) => boolean) => tally(done.filter((x) => pred(x.c)).map((x) => x.o));
-  const crashed = done.filter((x) => x.o.result === "crashed").map((x) => ({ ...x.c, outcome: x.o }));
+  const known = all.filter((x) => x.o) as { c: Call & { batch: string }; o: Outcome }[];
+  const by = (pred: (c: Call) => boolean) => tally(known.filter((x) => pred(x.c)).map((x) => x.o));
+  const count = (r: Outcome["result"]) => known.filter((x) => x.o.result === r).length;
+  const crashed = known.filter((x) => x.o.result === "crashed").map((x) => ({ ...x.c, outcome: x.o }));
   const worst = (a: { outcome: Outcome }, b: { outcome: Outcome }) => (a.outcome.changePct ?? 0) - (b.outcome.changePct ?? 0);
-  const lastAt = all.length ? Math.max(...all.map((x) => x.c.at)) : Date.parse(`${day}T23:59:59Z`) / 1000;
+  const lastBatchAt = batches.length ? Math.max(...batches.map((b) => b.at)) : Date.parse(`${day}T23:00:00Z`) / 1000;
+  const made = (v: Verdict) => all.filter((x) => x.c.verdict === v).length;
   return {
     day,
     calls: all.length,
-    graded: done.length,
-    pending: all.filter((x) => !x.o).length,
-    finalAt: lastAt + OUTCOME_HOURS * 3600,
+    graded: count("crashed") + count("survived"),
+    noTrades: count("no-trades"),
+    noData: count("no-data"),
+    pending: all.length - known.length,
+    // Same rule as dueForGrading: a batch is graded once it is 24h + 1h old.
+    finalAt: lastBatchAt + (OUTCOME_HOURS + 1) * 3600,
+    made: { "high-risk": made("high-risk"), "be-careful": made("be-careful"), "looks-ok": made("looks-ok") },
     byVerdict: {
       "high-risk": by((c) => c.verdict === "high-risk"),
       "be-careful": by((c) => c.verdict === "be-careful"),
       "looks-ok": by((c) => c.verdict === "looks-ok"),
     },
-    overall: tally(done.map((x) => x.o)),
+    overall: tally(known.map((x) => x.o)),
     calledIt: crashed.filter((c) => c.verdict === "high-risk").sort(worst),
     missed: crashed.filter((c) => c.verdict !== "high-risk").sort(worst),
   };
+}
+
+/**
+ * Tokenized stocks (xStocks, Ondo tokenized stocks...) keep mint/freeze authority by design and don't rug: not what
+ * the record measures. Matched on the product names only, so an ordinary token called "Tokenized Cat" is still called.
+ */
+export function isTokenizedStock(name: string): boolean {
+  return /\bxstocks?\b/i.test(name) || /tokeni[sz]ed (stock|equit|share|etf|fund)/i.test(name);
+}
+
+/**
+ * A dollar or euro stablecoin that CoinGecko left uncategorised (seen: USDG, USD1): a ~$1 price plus a stablecoin
+ * ticker (USDC, USD1, EURC, PYUSD...) or a whole word like "USD" or "Dollar" in the name. Substrings never count, so
+ * Neuro, Eureka or Musdog trading near $1 are still called.
+ */
+export function looksLikeStablecoin(symbol: string, name: string, priceUsd: number | null): boolean {
+  if (priceUsd == null || !(priceUsd > 0.97 && priceUsd < 1.03)) return false;
+  const sym = symbol.trim();
+  return /^(usd|eur)[a-z0-9]{0,2}$/i.test(sym) || /^[a-z]{1,3}usd[a-z0-9]?$/i.test(sym) || /\b(usd|eur|dollar|euro|stablecoin)\b/i.test(name);
 }
