@@ -14,7 +14,9 @@ const BATCHES = "solbuddy:calls:batches";
 const OUTCOMES = "solbuddy:calls:outcomes";
 const SEEN = "solbuddy:calls:seen"; // mint -> call history (see Seen in makeCalls)
 const SKIP = "solbuddy:calls:skip"; // mint -> reason: tokens never to call (stablecoins, wrapped, liquid staking)
-const EXCLUDED_CATEGORIES = /stablecoin|liquid staking|bridged|wrapped/;
+const EXCLUDED_CATEGORIES = /stablecoin|liquid staking|bridged|wrapped|tokeni[sz]ed|xstock|real world asset|\brwa\b/;
+/** Tokenized stocks (xStocks, Ondo...) keep mint/freeze authority by design and don't rug: not what the record measures. */
+const TOKENIZED_NAME = /xstock|tokeni[sz]ed/i;
 const ATTEMPTS = "solbuddy:calls:attempts"; // "batch:mint" -> failed grading attempts
 /** After this many failed candle fetches a call is recorded as "no-data" and left out of every rate. */
 const MAX_GRADE_ATTEMPTS = 6;
@@ -142,6 +144,10 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   };
 
   const toCall = async ({ pool, token, mint, source }: Candidate): Promise<Call | null> => {
+    if (TOKENIZED_NAME.test(`${token?.name ?? ""} ${pool?.name ?? ""}`)) {
+      await hset(SKIP, mint, "tokenized");
+      return null;
+    }
     // The score needs the security data (authorities, honeypot, holders). If CoinGecko can't give it, try once
     // more, then skip the token rather than commit a score SolBuddy would never show.
     const info = await getTokenInfo(mint)
