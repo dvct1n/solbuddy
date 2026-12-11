@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, getTrendingSolanaPools, tokenIdToAddress } from "./coingecko";
+import { getNewSolanaPools, getPoolOhlcv, getTokenInfo, getTopSolanaPools, getTrendingSolanaPools, tokenIdToAddress } from "./coingecko";
 import { MAJORS } from "./constants";
 import { hget, hgetall, hset, hsetnx, tryLock } from "./store";
 import { receiptAddress, receiptCluster, writeMemo } from "./receipt";
@@ -25,6 +25,16 @@ const LAUNCHPAD_SAMPLE = 10;
 /** Established tokens from CoinGecko's trending pools, so the record has calls across the whole score range. */
 const TRENDING_SAMPLE = 15;
 const TRENDING_MIN_LIQUIDITY = 50_000;
+/**
+ * Established tokens may be called again once their last call is this old (graded and done). New tokens are called
+ * only once. Without this the trending list runs dry within a few hours and every call is a brand-new token.
+ */
+const ESTABLISHED_RECALL_HOURS = 24;
+const ESTABLISHED_MIN_AGE_HOURS = 72;
+const poolAgeHours = (pool: any) => {
+  const t = Date.parse(pool.pool_created_at ?? "");
+  return Number.isFinite(t) ? (Date.now() - t) / 3_600_000 : 0;
+};
 /** At most this many trending tokens are looked up per run to fill the trending slots. */
 const TRENDING_LOOKUPS = 32;
 const LAUNCHPAD_DEXES = new Set(["pump-fun", "raydium-launchlab", "meteora-dbc", "moonshot", "boop-fun", "believe", "bonk-fun", "letsbonk-fun"]);
@@ -64,9 +74,10 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   // Overlapping runs (scheduled + manual) must not both build and commit a batch for the same hour.
   if (!(await tryLock(`solbuddy:calls:lock:${id}`, 3600))) return null;
 
-  const [pages, trendingPages] = await Promise.all([
+  const [pages, trendingPages, topPages] = await Promise.all([
     Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((p) => getNewSolanaPools(p).catch(() => null))),
     Promise.all([1, 2, 3].map((p) => getTrendingSolanaPools(p).catch(() => null))),
+    Promise.all([1, 2, 3].map((p) => getTopSolanaPools(p).catch(() => null))),
   ]);
   type Candidate = { pool: any; token: any; mint: string; source: "new" | "trending" };
   // A mint is only claimed by a list once it passes that list's filter, so a trending token that is too small to count
@@ -86,8 +97,10 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
     return out;
   };
   // Trending first so a token that is both new and trending counts once, as trending.
-  const trending = collect(trendingPages, "trending", (pool) =>
+  // "trending" = established tokens: CoinGecko trending pools first, then the top pools by 24h volume.
+  const trending = collect([...trendingPages, ...topPages], "trending", (pool) =>
     (num(pool.reserve_in_usd) ?? 0) >= TRENDING_MIN_LIQUIDITY && !LAUNCHPAD_DEXES.has(pool.dex)
+      && poolAgeHours(pool) >= ESTABLISHED_MIN_AGE_HOURS // a few hours old is a new token, whatever list it is on
       && (num(pool.fdv_usd) ?? 0) < 2_000_000_000, // large caps are not what a newcomer needs checked
   );
   const candidates = collect(pages, "new", () => true);
@@ -97,7 +110,13 @@ export async function makeCalls(now = Math.floor(Date.now() / 1000)): Promise<Ba
   const tradable = candidates.filter((c) => !isLaunchpad(c.pool.dex) && (num(c.pool.reserve_in_usd) ?? 0) >= 5_000);
   const launchpad = candidates.filter((c) => isLaunchpad(c.pool.dex));
   const skipped = await hgetall(SKIP).catch(() => ({} as Record<string, string>));
-  const notYet = async (c: Candidate) => !skipped[c.mint] && !(await hget(SEEN, c.mint));
+  const notYet = async (c: Candidate) => {
+    if (skipped[c.mint]) return false;
+    const last = await hget(SEEN, c.mint);
+    if (!last) return true;
+    // Established tokens come back once their previous call is a day old; brand-new ones never do.
+    return c.source === "trending" && Date.parse(`${last}:00:00Z`) <= (now - ESTABLISHED_RECALL_HOURS * 3600) * 1000;
+  };
 
   const toCall = async ({ pool, token, mint, source }: Candidate): Promise<Call | null> => {
     // The score needs the security data (authorities, honeypot, holders). If CoinGecko can't give it, try once

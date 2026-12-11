@@ -99,7 +99,7 @@ export default function PlayRound({ round, closesAt, tokens, serverNow }: { roun
             <li key={t.mint}>
               <div className="play-token">
                 <Link href={`/c/${round}/${t.mint}`}><b>${t.symbol.replace(/^\$/, "")}</b></Link>
-                {t.source === "trending" && <span className="src-tag">trending</span>}
+                {t.source === "trending" && <span className="src-tag" title="Established token (CoinGecko trending or top-volume pool)">established</span>}
                 <span className="muted small">{price(t.priceUsd)} · liquidity {usd(t.liquidityUsd)}</span>
                 <span className="muted small">{t.reasons.slice(0, 3).join(" · ") || "No red flags found"}</span>
               </div>

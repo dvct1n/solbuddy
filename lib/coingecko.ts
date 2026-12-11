@@ -283,6 +283,17 @@ export async function getTrendingSolanaPools(page = 1): Promise<{ pools: Pool[];
   return { pools: r.data.map(toPool), tokens };
 }
 
+/** Top Solana pools by 24h volume (20 per page): /onchain/networks/solana/pools. Established, actively traded tokens. */
+export async function getTopSolanaPools(page = 1): Promise<{ pools: Pool[]; tokens: Map<string, { address: string; name: string; symbol: string; image_url: string | null }> }> {
+  const r = await cg<{ data: JsonApiItem<any>[]; included?: JsonApiItem<any>[] }>(
+    `/onchain/networks/solana/pools?include=base_token&sort=h24_volume_usd_desc&page=${Math.max(1, Math.min(10, Math.floor(page)))}`,
+    0,
+  );
+  const tokens = new Map<string, any>();
+  for (const t of r.included ?? []) if (t.type === "token") tokens.set(t.id, t.attributes);
+  return { pools: r.data.map(toPool), tokens };
+}
+
 export function tokenIdToAddress(id: string): string {
   return id.replace(/^solana_/, "");
 }
