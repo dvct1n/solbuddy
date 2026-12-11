@@ -70,7 +70,7 @@ function FeatureCard({
       </div>
       <h3>{title}</h3>
       <p className="muted">{body}</p>
-      {children}
+      <div className="feature-mini">{children}</div>
       <Link href={href} className="button outline-strong feature-cta">
         <Icon name={icon} size={16} /> {cta} →
       </Link>
@@ -216,7 +216,7 @@ export default async function Home() {
             icon="ok"
             tag="You verify"
             title="A score with receipts"
-            body="Every hour SolBuddy calls the newest Solana tokens and writes the calls on Solana before anyone knows the outcome. 24 hours later it grades itself in public, and turns the score into a crash probability it has to prove."
+            body="Every hour SolBuddy scores fresh Solana tokens and commits the calls on Solana before the outcome. 24 hours later it grades itself in public and learns a crash probability."
             href="/calls#model"
             cta="See the track record"
           >
@@ -245,7 +245,7 @@ export default async function Home() {
             icon="target"
             tag="You play"
             title="Beat the Bot"
-            body="Five fresh tokens every hour. Call crash or survive, sign with your wallet (free), and see in 24 hours if you spot rugs better than SolBuddy. Picks go on Solana too."
+            body="Up to five fresh tokens every hour. Call crash or survive, sign with your wallet (free), and see in 24 hours if you spot rugs better than SolBuddy."
             href="/play"
             cta={roundOpen ? "Play this round" : "See the leaderboard"}
           >

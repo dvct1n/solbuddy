@@ -42,13 +42,30 @@ function rank(s: string): number {
  * with at least $5K liquidity). Never anything else: with fewer than 3 such tokens the hour has no round ([]).
  * Uses only fields the batch hash covers from batch text v3 on (mint, source, liquidity), so the chain proves the set.
  */
-export function roundCalls(batch: Pick<Batch, "id" | "calls">): Call[] {
+export function roundCalls(batch: Pick<Batch, "id" | "calls"> & { at?: number }): Call[] {
   const ordered = [...batch.calls].sort((a, b) => rank(batch.id + a.mint) - rank(batch.id + b.mint) || (a.mint < b.mint ? -1 : 1));
-  const trending = ordered.filter((c) => c.source === "trending").slice(0, MAX_TRENDING_IN_ROUND);
-  const fresh = ordered.filter((c) => c.source !== "trending" && (c.liquidityUsd ?? 0) >= TRADABLE_MIN_LIQUIDITY);
-  const out = [...trending, ...fresh].slice(0, ROUND_SIZE);
+  // From 05:00 UTC on 11 Dec 2026, one token per ticker (three different "$MOONCAT"s in a round is confusing).
+  // Earlier rounds keep their original tokens, so their signed picks still match.
+  const dedupe = (batch.at ?? 0) >= SYMBOL_DEDUPE_FROM;
+  const symbols = new Set<string>();
+  const pick = (list: Call[], max: number) => {
+    const out: Call[] = [];
+    for (const c of list) {
+      if (out.length >= max) break;
+      const sym = c.symbol.replace(/^\$/, "").toLowerCase();
+      if (dedupe && symbols.has(sym)) continue;
+      symbols.add(sym);
+      out.push(c);
+    }
+    return out;
+  };
+  const trending = pick(ordered.filter((c) => c.source === "trending"), MAX_TRENDING_IN_ROUND);
+  const fresh = pick(ordered.filter((c) => c.source !== "trending" && (c.liquidityUsd ?? 0) >= TRADABLE_MIN_LIQUIDITY), ROUND_SIZE - trending.length);
+  const out = [...trending, ...fresh];
   return out.length >= MIN_ROUND_SIZE ? out : [];
 }
+
+const SYMBOL_DEDUPE_FROM = Date.parse("2026-12-11T05:00:00Z") / 1000;
 
 /** The exact text a player signs. v2 includes the hour grading starts from, so the server can't move it later. */
 export function pickMessage(round: string, wallet: string, mints: string[], picks: Record<string, Guess>, start?: number): string {
