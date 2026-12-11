@@ -4,7 +4,6 @@ import "./globals.css";
 import Providers from "@/components/Providers";
 import Nav from "@/components/Nav";
 import Snowfall from "@/components/Snowfall";
-import { BackgroundCritters } from "@/components/Critters";
 
 export const metadata: Metadata = {
   title: "SolBuddy · your Solana wallet companion",
@@ -32,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <div className="ambient" aria-hidden="true"><span /><span /><span /><BackgroundCritters /></div>
+        <div className="ambient" aria-hidden="true"><span /><span /><span /></div>
         <Snowfall />
         <KickRun />
         <Providers>
