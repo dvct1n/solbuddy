@@ -36,7 +36,7 @@ Live images rendered by the app from current CoinGecko data:
 
 _TODO before submitting: add 2 UI screenshots (token check, `/calls` scoreboard with receipts) to `docs/`._
 
-UI: a flat dark "Graphite" style: bento cards, white pill buttons, a segmented nav, Figtree and Plus Jakarta Sans type, and fallbacks for reduced motion.
+UI: a "snowy night" theme (night mountain hero, falling snow, frosted cards) with a light "snowy day" mode. The header toggle switches them with a sunset / moonrise animation, and the choice is remembered. Figtree and Plus Jakarta Sans type, with fallbacks for reduced motion.
 
 ## Quick start
 
