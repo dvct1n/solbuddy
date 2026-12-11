@@ -6,6 +6,8 @@ Every token checker says its score is accurate. SolBuddy proves it in public.
 
 **Launch score** (brand-new tokens, since 11 Dec 2026). The safety score marks almost every token under 3 days old as high risk, which is right but can't tell launches apart. Each token whose pool is under 72h old also gets a launch score (0-100) that leaves age out and weighs what differs between launches: mint and freeze authority, top-10 holder share, creator share, whether it left the launchpad, liquidity, holder count, 24h volume and the GeckoTerminal score (a freeze authority caps it at 15, a honeypot is 0). It is committed on Solana with the call, graded the same way (`/calls#launch`), shown on token checks of brand-new tokens, and used by the Beat the Bot bot ("survive" only at launch 60+).
 
+**Daily rug report** ([`/report`](https://solbuddy.vercel.app/report)). One page per UTC day: how many tokens SolBuddy flagged high-risk, how many of them crashed within 24h, the crash rate of every verdict that day, a "Called it" list (flagged, then crashed) and a "Missed" list (crashed without a high-risk call, shown so the record stays honest). Every row links to its call and on-chain receipt, and each day has a share card (`/report/<day>/opengraph-image`).
+
 **Beat the Bot** ([`/play`](https://solbuddy.vercel.app/play)). Every hourly batch becomes a round: up to 5 of its tokens (at most 2 trending, the rest new tokens with a tradable pool; picked deterministically from hashed fields, so the chain proves the set). Players call crash or survive for each and sign with their wallet (a message, not a transaction). Each player is graded on the 24 hours from the first full hour after they signed, and SolBuddy's committed call is graded on those same hours, so nobody wins on price moves they could already see; the grading hour is part of the signed message. Picks stay hidden while the round is open; when it closes, the exact set of entries is frozen and its sha256 written to Solana in a memo, and only entries in that memo count. At most 3 wallets per network per round, and the leaderboard ranks players after 3 graded rounds.
 
 The scoreboard then powers a wallet companion for newcomers:
@@ -100,6 +102,10 @@ CoinGecko is the data core of every feature. All calls are in [`lib/coingecko.ts
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?token=…` | Weekly digest: the price exactly 7 days ago (picked by timestamp, since hours without trades have no candle), for weekly change and biggest movers. Safety check: a token's own 24h change when it only appears as the quote token of its pools. |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?before_timestamp=…` | Rug Replay: hourly history from the pool's creation (up to about 3,000 trading hours; the page says when it stops early), re-scored hour by hour with real 24-hour windows. |
 | `GET /onchain/networks/solana/new_pools?include=base_token` | Proof-of-Call: the newest Solana pools every hour (price, liquidity, volume, price change at the moment of the call). |
+| `GET /onchain/networks/solana/trending_pools?include=base_token&duration=24h` | Proof-of-Call: established tokens people are trading now, so the record covers every score range. |
+| `GET /onchain/networks/solana/pools?sort=h24_volume_usd_desc` | Proof-of-Call: the top Solana pools by 24h volume (more established tokens). |
+| `GET /onchain/pools/megafilter?networks=solana&pool_created_hour_min=72&reserve_in_usd_min=50000…` | Proof-of-Call: a wider set of established pools (3+ days old, $50K+ liquidity) so each hour still has tokens that were not called in the last 24h. |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?before_timestamp=…` (24h after each call) | Proof-of-Call grading: the price exactly 24 hours after the call and the worst low in between. |
 | `GET /search?query=…` + `GET /coins/{id}` | Resolve a typed symbol (e.g. "RENDER") to the real listed Solana mint, so look-alike scam tokens with the same ticker are not picked. |
 | `GET /onchain/search/pools?network=solana&query=…` | Lets newcomers type a symbol like "JUP" instead of an address. |
 
@@ -122,6 +128,10 @@ app/
   wallet/page.tsx       Weekly wallet digest
   piggy/page.tsx        DCA piggy bank
   replay/page.tsx       Rug Replay
+  calls/page.tsx        Proof-of-Call track record (scoreboard, receipts, calibration, launch score)
+  report/[day]          Daily rug report + share card
+  play/                 Beat the Bot rounds, leaderboard, share pages
+  c/[batch]/[mint]      Share page for one call + OG image
   t/[mint]              "Ask SolBuddy" share page + OG image (Blink via actions.json)
   w/[wallet]            Weekly Wrapped share page
   api/card              Wrapped card image
@@ -132,9 +142,11 @@ app/
   api/actions/dca       Solana Action: weekly piggy bank deposit
   api/telegram          Telegram bot webhook
   api/cron/weekly       Monday digest sender
+  api/calls             Batches, verify text, hourly tick and kick
+  api/play              Round entries (wallet-signed picks)
   actions.json          Actions rules for Blink clients
 lib/                    coingecko, scoring, safety, digest, solana, jupiter, telegram, store
-tests/                  scoring unit tests
+tests/                  unit tests (scoring, Proof-of-Call, Beat the Bot, reports)
 ```
 
 ## Limitations
