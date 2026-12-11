@@ -312,6 +312,9 @@ footer { text-align: center; color: var(--text-3); font-size: 13px; padding: 24p
 .limits p { margin: 6px 0 0; }
 .navlink .badge { margin-left: 2px; }
 @media (max-width: 1000px) { .navlink .badge { display: none; } }
+.navlink { white-space: nowrap; }
+.nl-short { display: none; }
+@media (max-width: 1000px) { .nl-full { display: none; } .nl-short { display: inline; } .navlink { padding: 0 11px; } }
 .landing-hero .lede { max-width: 720px; }
 .check-tool, .card, .hero { max-width: 920px; margin-left: auto; margin-right: auto; }
 .window { max-width: 1000px; margin-left: auto; margin-right: auto; }

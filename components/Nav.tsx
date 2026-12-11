@@ -33,7 +33,7 @@ export default function Nav() {
         <nav aria-label="Main">
           {LINKS.map((l) => (
             <Link key={l.href} href={l.href} className={`navlink${isOn(path, l.href) ? " active" : ""}`} aria-current={isOn(path, l.href) ? "page" : undefined}>
-              <Icon name={l.icon} size={18} /> {l.label}
+              <Icon name={l.icon} size={18} /> <span className="nl-full">{l.label}</span><span className="nl-short">{l.short}</span>
               {l.badge && <span className={`badge badge-${l.badge.toLowerCase()}`}>{l.badge}</span>}
             </Link>
           ))}
