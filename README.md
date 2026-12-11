@@ -107,6 +107,7 @@ CoinGecko is the data core of every feature. All calls are in [`lib/coingecko.ts
 | `GET /onchain/networks/solana/pools?sort=h24_volume_usd_desc` | Proof-of-Call: the top Solana pools by 24h volume (more established tokens). |
 | `GET /onchain/pools/megafilter?networks=solana&pool_created_hour_min=72&reserve_in_usd_min=50000…` | Proof-of-Call: a wider set of established pools (3+ days old, $50K+ liquidity) so each hour still has tokens that were not called in the last 24h. |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?before_timestamp=…` (24h after each call) | Proof-of-Call grading: the price exactly 24 hours after the call and the worst low in between. |
+| `GET /coins/{id}/market_chart/range?vs_currency=usd&from=…&to=…` | Weekly digest and KarmaSplit: the price 7 days ago for listed coins (SOL, USDC…) when their pools give no hourly candle that far back. |
 | `GET /search?query=…` + `GET /coins/{id}` | Resolve a typed symbol (e.g. "RENDER") to the real listed Solana mint, so look-alike scam tokens with the same ticker are not picked. |
 | `GET /onchain/search/pools?network=solana&query=…` | Lets newcomers type a symbol like "JUP" instead of an address. |
 | `GET /simple/price?ids=usd-coin&vs_currencies=vnd` | KarmaSplit: how many VND one USDC is worth, so a bill in VND becomes exact USDC amounts. |

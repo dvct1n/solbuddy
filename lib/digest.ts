@@ -1,5 +1,5 @@
 import "server-only";
-import { getPoolOhlcv, getTokenMarket, getTokensMulti, type TokenMarket } from "./coingecko";
+import { getCoinPriceAt, getPoolOhlcv, getTokenMarket, getTokensMulti, type TokenMarket } from "./coingecko";
 import { getWalletHoldings } from "./solana";
 import { checkToken } from "./safety";
 import { MAJORS } from "./constants";
@@ -112,8 +112,17 @@ async function addWeekPrices(lines: DigestLine[], tokens: Map<string, TokenMarke
           break;
         }
       }
-      // No answer from those pools (CoinGecko sometimes lists no top pools for a token, e.g. SOL): ask for the token's
-      // pools and use the deepest ones that are older than a week.
+      // No answer from those pools (it happened for SOL and USDC): for a listed coin, use CoinGecko's own price history.
+      const coinId = (tokens.get(l.mint) as TokenMarket | undefined)?.coingecko_coin_id;
+      if (p7 == null && coinId) {
+        try {
+          p7 = await getCoinPriceAt(coinId, Math.floor(Date.now() / 1000) - 7 * 86_400);
+          if (p7 != null) failed = false;
+        } catch {
+          failed = true;
+        }
+      }
+      // Still nothing: ask for the token's pools and use the deepest ones that are older than a week.
       if (p7 == null && !failed) {
         try {
           const weekAgo = Date.now() - 7 * 86_400_000 - 3_600_000;

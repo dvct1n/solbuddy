@@ -358,3 +358,19 @@ export async function getUsdcVndRate(): Promise<{ vndPerUsdc: number; at: string
   const t = Number(r["usd-coin"]?.last_updated_at);
   return { vndPerUsdc: v, at: new Date(Number.isFinite(t) && t > 0 ? t * 1000 : Date.now()).toISOString() };
 }
+
+/**
+ * A listed coin's USD price at a moment in the past, from /coins/{id}/market_chart/range (a 6-hour window around it,
+ * which CoinGecko serves in 5-minute steps). Returns the last price at or before the moment, or null if none.
+ */
+export async function getCoinPriceAt(coinId: string, atSec: number): Promise<number | null> {
+  if (!/^[a-z0-9-]{1,80}$/.test(coinId)) return null;
+  const from = Math.floor(atSec - 3 * 3600);
+  const to = Math.floor(atSec + 3 * 3600);
+  const r = await cg<{ prices?: [number, number][] }>(
+    `/coins/${coinId}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`,
+    1800,
+  );
+  const before = (r.prices ?? []).filter(([t, p]) => t <= atSec * 1000 && Number.isFinite(p) && p > 0);
+  return before.length ? before[before.length - 1][1] : null;
+}
