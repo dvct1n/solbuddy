@@ -1,5 +1,5 @@
 import "server-only";
-import { getPoolOhlcv, getTokensMulti, type TokenMarket } from "./coingecko";
+import { getPoolOhlcv, getTokenMarket, getTokensMulti, type TokenMarket } from "./coingecko";
 import { getWalletHoldings } from "./solana";
 import { checkToken } from "./safety";
 import { MAJORS } from "./constants";
@@ -110,6 +110,28 @@ async function addWeekPrices(lines: DigestLine[], tokens: Map<string, TokenMarke
         else if (r != null) {
           p7 = r;
           break;
+        }
+      }
+      // No answer from those pools (CoinGecko sometimes lists no top pools for a token, e.g. SOL): ask for the token's
+      // pools and use the deepest ones that are older than a week.
+      if (p7 == null && !failed) {
+        try {
+          const weekAgo = Date.now() - 7 * 86_400_000 - 3_600_000;
+          const { pools } = await getTokenMarket(l.mint);
+          const old = pools
+            .filter((p) => p.pool_created_at && Date.parse(p.pool_created_at) < weekAgo && !poolIds.includes(p.id))
+            .sort((a, b) => Number(b.reserve_in_usd ?? 0) - Number(a.reserve_in_usd ?? 0))
+            .slice(0, 2);
+          for (const pool of old) {
+            const r = await sevenDayAgoPrice(l.mint, pool.id, Math.floor(Date.now() / 1000));
+            if (r === "failed") failed = true;
+            else if (r != null) {
+              p7 = r;
+              break;
+            }
+          }
+        } catch {
+          failed = true;
         }
       }
       if (p7 == null && failed) p7 = "failed";
