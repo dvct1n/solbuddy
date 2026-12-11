@@ -563,3 +563,12 @@ canvas.snow { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 4
   .cal-col span { font-size: 9px; letter-spacing: -0.2px; }
   .cal-n { display: none; }
 }
+.token-head > div:not(.score) { min-width: 0; flex: 1; }
+.token-head code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .token-head { gap: 12px; }
+  .token-head h2 { font-size: 20px; line-height: 1.2; }
+  .score { width: 88px; height: 88px; flex: none; }
+  .score-num { font-size: 28px; }
+  .score-label { font-size: 9px; }
+}

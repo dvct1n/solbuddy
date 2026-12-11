@@ -175,7 +175,7 @@ export default async function Home() {
                       <li key={c.batch + c.mint}>
                         <span className={`pill verdict-${c.verdict}`}>{c.verdict.replace("-", " ")} · {c.score}</span>
                         <b><Link href={`/c/${c.batch}/${c.mint}`}>{c.symbol}</Link></b>
-                        <span className="muted small">grades {fmtUtc(c.at + 24 * 3600)}</span>
+                        <span className="muted small nowrap" title={`Graded ${fmtUtc(c.at + 24 * 3600)}`}>grades {new Date((c.at + 24 * 3600) * 1000).toISOString().slice(11, 16)} UTC</span>
                       </li>
                     ))}
                   </ul>
