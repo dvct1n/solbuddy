@@ -31,6 +31,8 @@ Plus three extras:
 
 https://solbuddy.vercel.app
 
+**Track record so far (12 Dec 2026, 500 graded calls):** 20.8% of high-risk calls crashed (lost 70% or more within 24 hours, 94 of 452); none of the 48 "looks OK" or "be careful" calls did. 1,557 calls are committed on Solana. Live numbers: [/calls](https://solbuddy.vercel.app/calls).
+
 ## Screenshots
 
 Live images rendered by the app from current CoinGecko data:
